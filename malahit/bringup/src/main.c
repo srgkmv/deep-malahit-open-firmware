@@ -4976,6 +4976,7 @@ static uint8_t rf_autorange(void)
 #include "rotulos.h"
 #include "digi_mapa.h"     /* src/ - the map, step 64 */
 #include "guarda.h"        /* src/ - pictures to the disk, step 66 */
+#include "recoloca.h"      /* src/ - a saved WEFAX chart re-aligned (step 71) */
 #include "mando_mapa.h"    /* ../../User - the knob on the map */
 #include "emisoras.h"     /* ../../User - emisoras_hay(), step 62 */
 #include "rtc_hw.h"       /* ../../User/rtc_hw.h - upstream's contract */
@@ -8515,6 +8516,7 @@ static void ui_touch(void)
 
     if (n == 0U) {
         s_was_down = 0U;
+        (void)recoloca_dedo(0U, 0U, 0U);    /* the lift counts for its next press */
         menu_touch_up();
         spec_suelta();
         digi_suelta();                  /* the map's taps, step 64 */
@@ -8536,6 +8538,10 @@ static void ui_touch(void)
         uint8_t  nuevo = (uint8_t)!s_was_down;
 
         s_was_down = 1U;
+
+        /* The re-aligning notice (step 71) is modal while it shows:
+         * upstream's "con el cartel puesto, lo de debajo no se toca". */
+        if (recoloca_dedo(1U, x, y)) { return; }
 
         if (b >= 0) {
             if (b != s_down) {
@@ -9961,6 +9967,8 @@ int main(void)
 
         if (detents != 0 && menu_open_id() != MENU_NONE) {
             menu_knob(detents);             /* the menu's cursor, not the dial */
+        } else if (detents != 0 && recoloca_mando(detents)) {
+            /* a saved chart's line, a point a detent (step 71) */
         } else if (detents != 0
                    && mando_mapa_gira(digi_mapa_visible(), digi_mapa_visible(), 0U,
                                       detents, 0, 0)) {
@@ -10007,6 +10015,7 @@ int main(void)
         retune_test_step();
         guarda_poll();                  /* screenshots, SSTV, WEFAX to the disk (step 66) */
         menu_mem_scan_poll();           /* the memory scan (step 69) */
+        recoloca_poll();                /* a saved chart re-aligned (step 71) */
         if (!guarda_pantalla_quieta()) {
             rds_marq_poll();            /* the header's RDS strip, in WFM */
             emis_poll();                /* and outside it, who is on the dial (step 62) */

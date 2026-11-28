@@ -2775,7 +2775,40 @@ Each step should end with something visible on the radio.
    swipe is horizontal only): 100 px down showed the 3 older (subidos 3,
    clipped by ft8_lista_escoge() to what there is), 100 px up back to the
    newest (0); scrolled, 18 more decodes came in - subidos 3 -> 21 - and
-   the rows area was identical to the pixel. Only at step 8 does the bulk of
+   the rows area was identical to the pixel.
+71. **A saved chart re-aligned.** *28/11/2026, from flash, asked by the
+   owner.* Upstream's answer to the split chart (User/wfx_recoloca.h: the
+   decoder locks its line where the phasing pulse happens to be - a chart
+   straight but cut, 21 or 269 points off on upstream's radio): when a
+   SAVED chart ends - the stop tone, or saving switched off; not the relay
+   at full height, not after a failure, not when the disk goes to the PC -
+   "Re-align the picture?" [Yes] [No]; Yes draws the END of the file, read
+   from the flash in order, with a black line; the knob moves it a chart
+   point a detent, the finger puts it where it touches, the number by OK
+   says which point; OK makes it the new left edge, every row turned
+   round by it (`nuevo[i] = viejo[(corte + i) mod 756]`, lossless), a 4 kB
+   block a pass with a bar, and shows the chart turned. Upstream's engine,
+   `User/wfx_recoloca.c`, compiled in place; its screen (main.c wfxr_*)
+   rewritten in `src/recoloca.c` with its sequence, messages, the 5-minute
+   lapse into No, the new-finger rule for the buttons, the left edge as
+   "the chart is left as it is", the buffer contract (OK closes a chart
+   being saved, guarda.c lends its block buffer - guarda_buffer_libre() -
+   and opens nothing while the rewrite runs; nor does the USB disk). The
+   notice is modal while seen: touches, and with the line up the knob.
+   **This port's**: the chart drawn at the panel's scale (756 points into
+   480 px, 3.77 lines a row, as live), the line on a chart point drawn on
+   its pixel; the column under the line put back from the flash; and the
+   notice UNDER the picture when there is room, at the panel's bottom when
+   the chart fills it - at the top, as upstream's, it covered a 200-line
+   chart (53 rows here) line and all. **Bench**: a 200-line chart from
+   `hackrf_gen.py wefax`, offered at the stop tone; Yes, the line put at
+   point 315, OK: "Chart re-aligned" in about two seconds; the file against
+   the same signal's chart from step 66 (W0787801.BMP) is that one turned
+   by 314 points, correlation 0.992 (the other shifts 0.97 and below; the
+   point between the two receptions' phasing), no seam at the block
+   edges. Another chart: ten detents moved the line 378 -> 388 and not the
+   dial; the line on the left edge and OK: "The chart is left as it is",
+   the file untouched; 4 s later the panel the fax's again. Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.
 

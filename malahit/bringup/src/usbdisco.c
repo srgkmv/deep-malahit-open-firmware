@@ -7,6 +7,7 @@
 #include "fram.h"
 #include "usbdisco.h"
 #include "guarda.h"
+#include "recoloca.h"
 #include "menus.h"
 #include "spi_flash.h"
 #include "disco.h"
@@ -204,6 +205,12 @@ uint8_t usbdisco_con_pc(void)
 __attribute__((noinline)) void usbdisco_abre(void)
 {
     if (s_activo) { return; }
+    if (recoloca_obra()) {
+        /* step 71: a chart half rewritten cannot be handed over - its
+         * dozen seconds first */
+        console_printf("usb: not now - a chart is being re-aligned\n");
+        return;
+    }
 
     guarda_suelta();        /* step 66: no file of ours open under the PC */
 

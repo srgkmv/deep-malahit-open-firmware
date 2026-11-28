@@ -92,6 +92,7 @@
 #include "idioma.h"        /* ../../User - tr() */
 #include "digi_mapa.h"     /* src/ - the map in the rows' place, step 64 */
 #include "guarda.h"        /* src/ - SSTV/WEFAX to the disk, step 66 */
+#include "recoloca.h"      /* src/ - a saved chart re-aligned, step 71 */
 
 /* The save button's label as last drawn (SSTV, WEFAX): "REC 042"
  * appears and goes with the file, and the header follows it. */
@@ -260,12 +261,19 @@ static void fax_fila_pinta(void)
  * wefax.c's eight-line ring even under a menu. `pinta`: the screen is the
  * fax's (no menu). A row is drawn once its 3.77 lines are in.
  */
+/* Step 71: the fax panel repainted whole when it can - the re-aligning
+ * notice gone. */
+void digi_fax_todo(void) { s_todo = 1U; }
+
 void digi_fax_poll(uint8_t pinta)
 {
     static uint8_t tapado;
     uint16_t i;
 
     if (!s_on || !wefax_activo()) { return; }
+    /* step 71: under the re-aligning notice the lines are still taken (and
+     * saved), not painted - upstream's fax_poll() with wfxr_tapando() */
+    if (recoloca_tapando()) { pinta = 0U; }
     if (!pinta) {
         tapado = 1U;
     } else if (tapado) {
@@ -2311,6 +2319,7 @@ void digi_dibuja(void)
     if (wefax_activo()) {
         /* the rows come from digi_fax_poll(); here the header, when its
          * text or the lock dot change - upstream repaints it every 500 ms */
+        if (recoloca_tapando()) { return; }     /* the panel is the notice's, step 71 */
         if (s_todo) { digi_repinta(); return; }
         fax_cabecera();
         if (strcmp(s_chip_visto, s_chip) != 0 || s_eng_visto != s_st.enganchado

@@ -244,6 +244,10 @@ and each is recorded here so the divergence is never a surprise:
   `sstv_poll()`/`fax_poll()`) rewritten in `src/guarda.c` over it and
   `User/spi_flash.c`. No upstream file edited.
 
+- Step 71, 28/11/2026 (a saved chart re-aligned): `User/wfx_recoloca.c`
+  compiled in place, unmodified; upstream main.c's screen for it
+  (`wfxr_*`) rewritten in `src/recoloca.c`. No upstream file edited.
+
 - Step 67, 27/11/2026 (MEM.CSV onto the disk): no upstream file edited.
   `User/banco.c` is still compiled with its two disk calls renamed
   (`MEMFRAM_RENAME`, now on banco.c alone); `src/memfram.c` answers them

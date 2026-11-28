@@ -7,6 +7,7 @@
 #include "ili9488.h"        /* ili9488_read_gram() */
 #include "menus.h"          /* radio_dial_hz(), radio_repaint_all() */
 #include "usbdisco.h"
+#include "recoloca.h"      /* step 71: the chart re-aligned when it ends */
 
 /* ../../User - upstream's */
 #include "spi_flash.h"
@@ -65,6 +66,7 @@ static uint8_t  s_sstv_guarda;      /* SSTV_GUARDA_* */
 static uint8_t  s_wfx_guarda;       /* 0 / 1 */
 static uint8_t  s_wfx_hubo;
 static uint8_t  s_wfx_estaba;       /* WEFAX was on last pass (upstream's s_estaba) */
+static uint8_t  s_sin_oferta;       /* a close that must not offer re-aligning */
 static uint32_t s_wfx_ult;
 static uint16_t s_gy;               /* the chart's next row */
 
@@ -287,6 +289,21 @@ static void cierra(void)
     }
     console_printf("  guarda: closed, %u rows%s\n", (uint32_t)s_fila,
                    s_fallo ? " - FAILED on the way" : "");
+
+    /*
+     * AND THE OFFER TO RE-ALIGN IT (step 71) - upstream's gsv_cierra():
+     * a chart that ENDED - saving switched off, or the stop tone (the
+     * decoder out of its picture) - not the relay at full height, where
+     * the next file opens in the same pass and the rewrite would want the
+     * buffer it writes with; not after a failure, whose notice is up; not
+     * when the disk goes to the PC (guarda_suelta()).
+     */
+    if (es_pre("WFAX") && !s_fallo && !s_sin_oferta && wefax_activo()) {
+        wefax_info_t in;
+
+        wefax_info(&in);
+        if (!s_wfx_guarda || in.estado != WEFAX_IMAGEN) { recoloca_pide(s_n8, s_fila); }
+    }
 }
 
 static void cierra_si_es(const char pre[4])
@@ -409,6 +426,11 @@ uint8_t guarda_captura_pide(void)
         aviso(tr("EL DISCO ESTA EN EL PC", "THE DISK IS ON THE PC"));
         return 0U;
     }
+    if (recoloca_obra()) {              /* step 71: the buffer is lent */
+        bip_error();
+        aviso(tr("SE ESTA RECOLOCANDO UNA CARTA", "A CHART IS BEING RE-ALIGNED"));
+        return 0U;
+    }
     if (s_on) {
         bip_error();
         aviso(tr("YA SE ESTA GUARDANDO", "ALREADY SAVING"));
@@ -493,8 +515,16 @@ void guarda_suelta(void)
         bip_error();
     }
     console_printf("  guarda: the disk goes to the PC, the file closes\n");
+    s_sin_oferta = 1U;
     cierra();
+    s_sin_oferta = 0U;
 }
+
+/* Step 71, for recoloca.c: the block buffer when no file is being written
+ * (NULL if one is), and a WEFAX chart being saved closed - upstream's
+ * gsv_cierra_si_es("WFAX") before its rewrite borrows s_gsv_buf. */
+uint8_t *guarda_buffer_libre(void) { return (s_on || s_capt) ? 0 : s_buf; }
+void     guarda_cierra_fax(void)   { s_sin_oferta = 1U; cierra_si_es("WFAX"); s_sin_oferta = 0U; }
 
 /* ------------------------------------------------------------------ */
 /* SSTV and WEFAX                                                       */
@@ -506,7 +536,7 @@ void guarda_sstv_linea(const uint8_t *l, uint16_t y)
 {
     /* upstream's: a picture is opened at its first row, never halfway */
     if (!s_on && !s_capt && y == 0U && s_sstv_guarda != SSTV_GUARDA_NO
-        && !usbdisco_activo()) {
+        && !usbdisco_activo() && !recoloca_obra()) {
         abre(SSTV_ANCHO, SSTV_ALTO,
              (uint8_t)((s_sstv_guarda == SSTV_GUARDA_16) ? BMP_16 : BMP_24), "SSTV", 0U);
         if (!s_on) { aviso_porque(tr("NO SE GUARDA: ", "NOT SAVING: ")); }
@@ -577,6 +607,7 @@ void guarda_poll(void)
         ahora = (uint8_t)(in.estado == WEFAX_IMAGEN);
         if (s_wfx_guarda) {
             if (!s_capt && wfx_abre_toca(s_on, s_fallo, 1U) && !usbdisco_activo()
+                && !recoloca_obra()
                 && (!s_wfx_hubo || (board_millis() - s_wfx_ult) > WFX_CERROJO_MS)) {
                 abre(WEFAX_ANCHO, WFX_ALTO_MAX, BMP_8, "WFAX", 1U);
                 if (s_on) { s_gy = 0U; } else { aviso_porque(tr("NO SE GUARDA: ", "NOT SAVING: ")); }

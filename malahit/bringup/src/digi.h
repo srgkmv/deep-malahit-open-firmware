@@ -60,6 +60,7 @@ void    digi_report(void);
 /* WEFAX (step 47): from the main loop whenever it is on - takes the lines
  * out of wefax.c and, if `pinta` (no menu over the screen), draws them. */
 void digi_fax_poll(uint8_t pinta);
+void digi_fax_todo(void);       /* the panel repainted whole, step 71 */
 
 /* SSTV (step 48): the same, for its picture. */
 void digi_sstv_poll(uint8_t pinta);

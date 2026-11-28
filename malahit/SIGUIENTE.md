@@ -4,6 +4,20 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
+## START HERE — 28/11/2026, ~17:25: step 71 (a saved chart re-aligned) IN FLASH, committed and pushed
+
+Step 70 pushed (9ede610). Step 71 - `PORTING.md` 71: upstream's
+wfx_recoloca.c and its screen (`src/recoloca.c`) - in flash (584 776
+bytes, the commit's code), benched. Radio in WEFAX 7878.1 kHz, saving off;
+the disk as before (the test charts deleted, W0787801 kept).
+
+**Nothing of upstream left to port** that the owner has asked for. Next
+by the owner's plan: the outdoor antenna, every decoder on the air, the
+memory scan on real signals.
+
+**Knob on the bench**: write -4 per detent (negative = up) into
+up_encoder.o's `s_qsteps` (nm: the second of the two) over SWD.
+
 ## START HERE — 28/11/2026, ~16:50: step 70 (FT8's list under the finger) IN FLASH, committed and pushed
 
 Step 69 pushed (c6ad6f2). Step 70 - `PORTING.md` 70: the FT8 rows' drag,
