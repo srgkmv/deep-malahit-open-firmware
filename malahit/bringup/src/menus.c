@@ -30,6 +30,15 @@
 #include "usbdisco.h"     /* src/ - the USB disk, Device page (step 60) */
 #include "rotulos.h"      /* src/ - the stations on the spectrum (step 61) */
 #include "guarda.h"       /* src/ - SSTV/WEFAX save settings (step 66) */
+#include "ft8_modo.h"     /* ../../User - the eight full-panel modes, which */
+#include "hfdl_modo.h"    /*   stop a memory scan (step 69) */
+#include "wspr_modo.h"
+#include "ais_modo.h"
+#include "ale_modo.h"
+#include "jtty_modo.h"
+#include "stanag_modo.h"
+#include "ident.h"
+#include "estereo.h"      /* src/ - the 19 kHz pilot: WFM's "a station" in a scan */
 #include "emisoras.h"     /* ../../User - emisoras_hay() */
 
 /* What ui_cfg.c draws the range line in, defined once in fonts_menu.c. */
@@ -875,11 +884,12 @@ uint32_t    menu_nr_strength(void) { return s_nr_strength; }
  *                             then 2 at its owner's word)
  *
  * The bank names are upstream's k_banco_nombres[]. Upstream renames them
- * by editing MEM.CSV on a PC; this board has no disk to edit, so they stay
- * upstream's - a name in the FRAM's copy of the file would still be read.
+ * by editing MEM.CSV on a PC - and so does this board since step 67, the
+ * file on its USB disk: remove the hash of a "nombre" line.
  *
- * Kept in the FRAM as upstream's own MEM.CSV, written at once on every
- * save (src/memfram.c). Upstream's 16th cell, SCAN, is not here yet.
+ * Kept as upstream's own MEM.CSV, written at once on every save - on the
+ * disk since step 67 (src/memfram.c). The 16th cell is upstream's SCAN
+ * (step 69): see "THE SCAN" below.
  */
 static const texto_t k_banco_nombres[BANCO_N] = {
     T("HF", "HF"), T("Aviones", "Aircraft"), T("Marina", "Marine"),
@@ -894,6 +904,20 @@ static uint32_t s_press_ms;             /* when the press on a cell began */
 static uint8_t  s_largo;                /* this press has saved already */
 static char     s_mem_csv[3072];        /* upstream's BANCO_CSV_MIN is 2560 */
 static uint32_t s_pasos_hz[N_PASOS];    /* banco_pasos_pon(): the file keeps hertz */
+
+/* The scan's state (step 69, upstream's s_scan_*): see "THE SCAN". */
+static uint8_t  s_scan_on;
+static uint8_t  s_scan_banco;
+static uint8_t  s_scan_mem;             /* 0xFF before the first jump */
+static uint8_t  s_scan_para_en;         /* stopped on someone, listening */
+static uint32_t s_scan_ms;              /* this window opened */
+static uint32_t s_scan_espera;          /* and its settling, before looking */
+static uint32_t s_scan_oida_ms;         /* last time someone was heard */
+static float    s_scan_pico;            /* the loudest seen (WFM: the quietest noise) */
+static float    s_scan_valle;           /* and the quietest - the floor comes from it */
+static float    s_scan_piso[BANCO_MEM_N];  /* each memory's floor; 9999 unvisited */
+static uint8_t  s_scan_piloto;          /* WFM: a pilot seen in this window */
+static char     s_scan_num[3];          /* the MEM chip's "07" */
 
 static const char *mem_banco_nombre(uint8_t b)
 {
@@ -937,7 +961,15 @@ static void mem_rellena(void)
             }
         }
     }
-    s_cfg.n = (uint8_t)BANCO_MEM_N;
+    /* The last cell of a bank: the scan (step 69). No number under it -
+     * it is not a memory, and nothing is saved into it. */
+    s_cfg.cel[BANCO_MEM_N].nombre = "SCAN";
+    s_cfg.cel[BANCO_MEM_N].valor  = !s_scan_on ? tr("tocar para empezar", "tap to start")
+                                  : (s_scan_para_en ? tr("escuchando", "listening")
+                                                    : tr("barriendo", "scanning"));
+    s_cfg.cel[BANCO_MEM_N].extra  = "";
+    if (s_scan_on && s_scan_banco == s_mem_bk) { s_cfg.marcada = (uint8_t)BANCO_MEM_N; }
+    s_cfg.n = (uint8_t)(BANCO_MEM_N + 1U);
 }
 
 static void mem_graba(uint8_t bk, uint8_t c)
@@ -978,19 +1010,245 @@ static void mem_graba(uint8_t bk, uint8_t c)
 }
 
 /* Upstream's mem_recupera(): the mode first, then the dial, the step and
- * the filter - the filter last because it is the mode's family's. */
-static int mem_recupera(uint8_t bk, uint8_t c)
+ * the filter - the filter last because it is the mode's family's. 0 if
+ * nothing was recalled, 1 if it was, 2 if the mode changed as well - the
+ * chain rebuilt, which a scan has to wait for (upstream's return). The
+ * mode is set only if it changes: the same mode set again pays the
+ * chain's entry mute for nothing (upstream, 26/10). `dice`: the console
+ * line - not for a scan's every jump. */
+static int mem_recupera(uint8_t bk, uint8_t c, uint8_t dice)
 {
     banco_mem_t m;
+    int         cambia;
 
     if (!banco_lee(bk, c, &m)) { return 0; }
-    if ((int)m.modo != radio_mode_get()) { radio_mode_set((int)m.modo); }
+    cambia = ((int)m.modo != radio_mode_get());
+    if (cambia) { radio_mode_set((int)m.modo); }
     if (radio_dial_go(m.hz) == 0U) { return 0; }
     if ((uint32_t)m.paso < radio_step_count()) { radio_step_set((uint32_t)m.paso); }
     if (m.fil_hi > m.fil_lo) { radio_filtro_set(m.fil_lo, m.fil_hi); }
-    console_printf("  MEM: bank %u memory %u -> %u Hz %s\n", (uint32_t)bk + 1U,
-                   (uint32_t)c + 1U, m.hz, radio_mode_name((int)m.modo));
-    return 1;
+    if (dice) {
+        console_printf("  MEM: bank %u memory %u -> %u Hz %s\n", (uint32_t)bk + 1U,
+                       (uint32_t)c + 1U, m.hz, radio_mode_name((int)m.modo));
+    }
+    return cambia ? 2 : 1;
+}
+
+/*
+ * THE SCAN - step 69, 28/11/2026. Upstream's (main.c, "EL BARRIDO",
+ * 26-29/10/2026), its functions under their names and its numbers.
+ *
+ * It runs through the bank's USED memories, stops where someone is, and
+ * moves on by itself when the channel has been quiet SCAN_VUELVE_MS. The
+ * 16th cell starts and stops it; it closes the screen after the first
+ * jump - the spectrum is what is wanted in front while it looks - and the
+ * header's MEM chip shows the memory it is on, filled; a tap on it stops
+ * the scan (main.c). The eight full-panel modes stop it too: each lives
+ * on one channel, and the level it reads costs 256 multiplications and a
+ * log a block, which drowned STANAG upstream.
+ *
+ * "SOMEONE IS THERE" IS NOT THE SQUELCH - upstream's third try: the
+ * squelch is an absolute threshold the owner sets for listening, and
+ * short-wave noise passes it. It is a RELATIVE measure, each memory
+ * against the noise of ITS OWN frequency (a floor per memory: band noise
+ * at 3 MHz and at 28 MHz differs by more than twice the margin), learnt
+ * from the quiet part of each visit - the valley, a voice has pauses -
+ * so it can stop on the first pass, and a memory busy when the scan
+ * began cures itself. The floor falls at once and rises SCAN_PISO_SUBE_DB
+ * a visit, and not at all while it listens. What is read differs by mode
+ * (scan_lee()): the channel's RF level in AM and NFM, the audio level in
+ * SSB and CW.
+ *
+ * AND IN WFM, THIS PORT'S OWN: THE PILOT. Upstream reads WFM's squelch
+ * noise above 60 kHz, absolute - a station about 47 dB, an empty channel
+ * about 75 on its DEEPSDR. Not on this radio, measured 28/11/2026: the
+ * tuner sits on the dial, its own LO leaks into the channel as a clean
+ * carrier, and upstream's WFM learns that leakage only from a station's
+ * modulation (s_rf_fuga, demod_am.c) - and forgets it at every change of
+ * mode, which is how a scan enters a WFM memory. So an empty channel read
+ * 34-38 dB (the leak quieting the discriminator, "a station"), or 55-61
+ * once a station had taught the leak; a station 47. No threshold divides
+ * those. A station's 19 kHz pilot does (estereo.c: SNR 12 dB, 2.5 kHz of
+ * deviation), whatever the leak and the gain. A mono station is not
+ * stopped at - nearly none on the air. (And upstream's own reading is 0
+ * with its WFM squelch at the floor, the factory setting: its
+ * "apagado es apagado" of 26/10 left it unmeasured, so upstream's scan
+ * stops on every WFM memory - its AM side asks s_nivel_on, WFM's does
+ * not. Left as it is: this port does not read it.)
+ *
+ * A visit: settle SCAN_ESPERA_MS (only the oscillator moved), or
+ * SCAN_ESPERA_MODO_MS (the chain rebuilt: 50 blocks of mute, 133 ms), or
+ * SCAN_ESPERA_WFM_MS (WFM's 200 blocks, 533 ms) - asking inside the mute
+ * is asking the transient - then SCAN_MIRA_MS of looking. Upstream
+ * measured both on its bench (sim/scan_nivel.c): 250 ms catches a voice
+ * 24 times of 24 in the five modes with no station invented on noise;
+ * this port's blocks are the same 128 samples at 48 kHz.
+ */
+#define SCAN_MIRA_MS        250U
+#define SCAN_ESPERA_MS      150U
+#define SCAN_ESPERA_MODO_MS 200U
+#define SCAN_ESPERA_WFM_MS  600U
+#define SCAN_VUELVE_MS     2500U        /* quiet this long, it moves on */
+#define SCAN_MARGEN_DB     10.0f        /* over the memory's floor */
+#define SCAN_PISO_SUBE_DB   0.5f        /* the floor's rise per visit */
+
+static float scan_lee(void)
+{
+    demod_mode_t md = demod_am_get_mode();
+
+    if (md == DEMOD_MODE_AM || md == DEMOD_MODE_NFM) {
+        return demod_am_get_squelch_level_db();
+    }
+    return demod_am_get_nivel_db();
+}
+
+/* Every pass of the loop while looking: the best seen - in WFM, whether
+ * the pilot was there at all. */
+static void scan_mira(void)
+{
+    float v;
+
+    if (demod_am_get_mode() == DEMOD_MODE_WFM) {
+        estereo_estado_t e;
+
+        estereo_estado(&e);
+        if (e.piloto) { s_scan_piloto = 1U; }
+        return;
+    }
+    v = scan_lee();
+    if (v > s_scan_pico)  { s_scan_pico  = v; }         /* the HIGHEST level */
+    if (v < s_scan_valle) { s_scan_valle = v; }         /* and the quietest */
+}
+
+/* At the end of a visit: is someone on memory c? The floor updated
+ * first - which is what lets the first pass stop. `sube_ok` 0 while
+ * listening: the floor must not climb over the station being heard. */
+static uint8_t mem_hay_senal(uint8_t c, uint8_t sube_ok)
+{
+    float sube;
+
+    if (demod_am_get_mode() == DEMOD_MODE_WFM) { return s_scan_piloto; }
+    if (c >= BANCO_MEM_N) { return 0U; }
+    sube = sube_ok ? (s_scan_piso[c] + SCAN_PISO_SUBE_DB) : s_scan_piso[c];
+    s_scan_piso[c] = (s_scan_valle < sube) ? s_scan_valle : sube;
+    return (uint8_t)(s_scan_pico >= (s_scan_piso[c] + SCAN_MARGEN_DB));
+}
+
+/* A window of looking on the memory that is set. */
+static void scan_ventana(uint32_t espera_ms)
+{
+    s_scan_ms     = board_millis();
+    s_scan_espera = espera_ms;
+    s_scan_pico   = -9999.0f;
+    s_scan_valle  = 9999.0f;
+    s_scan_piloto = 0U;
+}
+
+/* The bank's screen, if it is still up. */
+static void mem_rejilla_repinta(void)
+{
+    if (s_open != MENU_MEM) { return; }
+    mem_rellena();
+    ui_cfg_draw(&s_cfg);
+}
+
+/* The MEM chip: the memory's number while scanning, "MEM" otherwise. */
+static void mem_boton_repinta(void)
+{
+    if (s_scan_on && s_scan_mem < BANCO_MEM_N) {
+        s_scan_num[0] = (char)('0' + (s_scan_mem + 1U) / 10U);
+        s_scan_num[1] = (char)('0' + (s_scan_mem + 1U) % 10U);
+        s_scan_num[2] = '\0';
+        radio_mem_chip(s_scan_num);
+    } else {
+        radio_mem_chip((const char *)0);
+    }
+}
+
+void menu_mem_scan_para(void)
+{
+    if (!s_scan_on) { return; }
+    s_scan_on      = 0U;
+    s_scan_para_en = 0U;
+    demod_am_set_nivel_medir(0U);       /* the level exists only for this */
+    console_printf("  MEM: scan stopped on memory %u\n", (uint32_t)s_scan_mem + 1U);
+    mem_boton_repinta();
+    mem_rejilla_repinta();
+}
+
+uint8_t menu_mem_scan_activo(void) { return s_scan_on; }
+
+/* To the next used one, round the bank (banco_siguiente() wraps). */
+static void mem_scan_salta(void)
+{
+    uint8_t sig = banco_siguiente(s_scan_banco, s_scan_mem);
+    int     r;
+
+    if (sig == 0xFFU) { menu_mem_scan_para(); return; }
+    s_scan_mem     = sig;
+    s_scan_para_en = 0U;
+    r = mem_recupera(s_scan_banco, sig, 0U);
+    scan_ventana((r != 2) ? SCAN_ESPERA_MS
+                 : ((demod_am_get_mode() == DEMOD_MODE_WFM) ? SCAN_ESPERA_WFM_MS
+                                                           : SCAN_ESPERA_MODO_MS));
+    mem_boton_repinta();
+    mem_rejilla_repinta();
+}
+
+static void mem_scan_conmuta(uint8_t bk)
+{
+    uint8_t i;
+
+    if (s_scan_on && s_scan_banco == bk) { menu_mem_scan_para(); return; }
+    if (banco_usadas(bk) == 0U) { bip_error(); return; }   /* an empty bank */
+    s_scan_on    = 1U;
+    demod_am_set_nivel_medir(1U);
+    s_scan_banco = bk;
+    s_scan_mem   = 0xFFU;
+    for (i = 0U; i < (uint8_t)BANCO_MEM_N; i++) { s_scan_piso[i] = 9999.0f; }
+    console_printf("  MEM: scanning bank %u, %u memories\n", (uint32_t)bk + 1U,
+                   (uint32_t)banco_usadas(bk));
+    mem_scan_salta();
+    menu_close();                       /* the spectrum in front, after the first jump */
+}
+
+/* The scan's heartbeat, from the main loop. */
+void menu_mem_scan_poll(void)
+{
+    uint8_t hay;
+
+    if (!s_scan_on) { return; }
+    if (ft8_modo_activo() || hfdl_modo_activo() || wspr_modo_activo()
+        || ais_modo_activo() || ale_modo_activo() || jtty_modo_activo()
+        || stanag_modo_activo() || ident_modo_activo()) {
+        menu_mem_scan_para();
+        return;
+    }
+    {
+        uint32_t t = board_millis() - s_scan_ms;
+
+        if (t < s_scan_espera) { return; }
+        scan_mira();
+        if (t < s_scan_espera + SCAN_MIRA_MS) { return; }
+    }
+
+    hay = mem_hay_senal(s_scan_mem, (uint8_t)(s_scan_para_en ? 0U : 1U));
+    if (hay) {
+        if (!s_scan_para_en) {
+            s_scan_para_en = 1U;
+            bip_listo();
+            console_printf("  MEM: scan stops on memory %u\n", (uint32_t)s_scan_mem + 1U);
+            mem_rejilla_repinta();
+        }
+        s_scan_oida_ms = board_millis();
+        scan_ventana(0U);
+        return;
+    }
+    if (s_scan_para_en && (board_millis() - s_scan_oida_ms) < SCAN_VUELVE_MS) {
+        scan_ventana(0U);               /* a gap between two phrases */
+        return;
+    }
+    mem_scan_salta();
 }
 
 /* The finger is still on a cell: two seconds of it save. Once a press. */
@@ -1724,9 +1982,11 @@ static void elige(int8_t h)
     if (h >= (int8_t)s_cfg.n) { return; }
 
     if (s_open == MENU_MEM) {
+        /* The last cell starts and stops the scan (step 69). */
+        if (h == (int8_t)BANCO_MEM_N) { mem_scan_conmuta(s_mem_bk); return; }
         /* A memory closes the screen, as a band or a mode does; an empty
          * one says no and stays, for the finger to come back and save. */
-        if (mem_recupera(s_mem_bk, (uint8_t)h)) { menu_close(); }
+        if (mem_recupera(s_mem_bk, (uint8_t)h, 1U)) { menu_close(); }
         else { bip_error(); ui_cfg_draw_one(&s_cfg, h); }
         return;
     }

@@ -8185,6 +8185,16 @@ __attribute__((noinline)) void radio_sintoniza(uint32_t hz)
     (void)dial_tune((int64_t)hz);
 }
 
+/* The MEM chip while a memory scan runs (step 69, upstream's
+ * mem_boton_repinta()): the memory's number, filled; NULL puts "MEM"
+ * back. The chip's window alone - twice a scan and once a jump, not the
+ * whole header. */
+void radio_mem_chip(const char *num)
+{
+    s_top.mem_scan = num;
+    if (!guarda_pantalla_quieta()) { ui_top_draw_mem(&s_top); }
+}
+
 /*
  * AND THE DATE - swd-call ... radio_fecha <yyyymmdd>: the date only, the
  * time of day kept, through rtc_hw_set() as the plain keypad sets the time
@@ -8612,9 +8622,12 @@ static void ui_touch(void)
                 menu_toggle(MENU_BANDAS);
                 return;
             }
-            /* MEM: the memory channels, and again to close them - as
-             * upstream's chip does when no scan is running. */
+            /* MEM: the memory channels, and again to close them - and
+             * while a scan runs, its brake (upstream's: the chip shows the
+             * memory's number then, and what is expected of it is to stop;
+             * step 69). */
             if (h == UI_TOP_HIT_NONE && ui_top_mem_hit(x, y)) {
+                if (menu_mem_scan_activo()) { menu_mem_scan_para(); return; }
                 menu_toggle(MENU_MEM);
                 return;
             }
@@ -9993,6 +10006,7 @@ int main(void)
 
         retune_test_step();
         guarda_poll();                  /* screenshots, SSTV, WEFAX to the disk (step 66) */
+        menu_mem_scan_poll();           /* the memory scan (step 69) */
         if (!guarda_pantalla_quieta()) {
             rds_marq_poll();            /* the header's RDS strip, in WFM */
             emis_poll();                /* and outside it, who is on the dial (step 62) */

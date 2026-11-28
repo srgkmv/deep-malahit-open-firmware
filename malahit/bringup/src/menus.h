@@ -59,6 +59,15 @@ void menu_hora_tic(void);       /* once a second: the keypad's ticking second */
  * menu_toggle(MENU_MEM). */
 void menu_mem_init(void);
 
+/* The memory scan (step 69, upstream's): its heartbeat from the main
+ * loop, whether one runs, and the brake - the MEM chip's tap while it
+ * runs. main.c's radio_mem_chip() draws the chip: the memory's number,
+ * filled, or "MEM" for NULL. */
+void        menu_mem_scan_poll(void);
+uint8_t     menu_mem_scan_activo(void);
+void        menu_mem_scan_para(void);
+void        radio_mem_chip(const char *num);
+
 /* src/memfram.c: where MEM.CSV is this boot, and why the last write was
  * refused ("" when it was not). */
 #define MEMF_DONDE_NINGUNO 0U

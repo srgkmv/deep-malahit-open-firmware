@@ -2715,7 +2715,51 @@ Each step should end with something visible on the radio.
    to the calendar's restart is measured on the CPU clock and given back
    in the fine shift (0 ms left). On the radio: -640 ms -> -17 ms (the
    first firmware) -> -3 ms, and -2 -> -3 ms on a second run: one 1/256 s
-   step. Only at step 8 does the bulk of
+   step. (Run again 15.6 h later: 54 ms behind, -0.96 ppm, and the
+   firmware moved CALR to -49.59 ppm by itself.)
+69. **The memory scan.** *28/11/2026, from flash, asked by the owner.*
+   Upstream's SCAN cell, the 16th of a bank (main.c, "EL BARRIDO", 26-29/
+   10/2026), in `src/menus.c` under upstream's names (scan_lee(),
+   scan_mira(), mem_hay_senal(), scan_ventana(), mem_scan_salta(),
+   mem_scan_conmuta(), mem_scan_poll() as menu_mem_scan_poll()) and with
+   its numbers: a tap on SCAN runs through the bank's used memories,
+   closing the screen after the first jump; each visit settles 150 ms
+   (the oscillator moved), 200 (the mode changed, the chain's 133 ms
+   mute) or 600 (into WFM, 533) and looks 250 ms; it stops with the
+   "done" pip where something stands SCAN_MARGEN_DB = 10 dB over THAT
+   memory's floor (learnt from the quiet part of each visit: falls at
+   once, rises 0.5 dB a visit, not at all while listening), stays while
+   it is heard, and moves on after 2.5 s of quiet. The header's MEM chip
+   shows the memory it is on, filled (`radio_mem_chip()`, upstream's
+   `s_top.mem_scan` and ui_top_draw_mem()), and a tap on it is the brake;
+   the eight full-panel modes stop it. The cell says "tap to start",
+   "scanning" or "listening". `mem_recupera()` now says whether the mode
+   changed (upstream's return) and sets the mode only then. **WFM is this
+   port's own**: upstream decides there on its squelch's noise above 60
+   kHz, absolute (a station ~47 dB, an empty channel ~75 on its DEEPSDR).
+   Measured here: the tuner sits on the dial and its own LO leaks into
+   the channel as a clean carrier, which upstream's WFM learns to remove
+   only from a station's modulation (s_rf_fuga) and forgets at every
+   change of mode - how a scan enters a WFM memory - so an empty channel
+   read 34-38 dB (the leak quietening the discriminator) or 55-61 once a
+   station had taught the leak, and a station 47: no threshold divides
+   them. So WFM's "a station" is the 19 kHz pilot (`estereo_estado()`,
+   SNR 12 dB, 2.5 kHz of deviation), whatever the leak and the gain; a
+   mono station is passed over. Upstream's own WFM reading is 0 with its
+   squelch at the factory floor ("apagado es apagado", 26/10: AM asks
+   s_nivel_on, WFM does not), so upstream's scan stops on every WFM
+   memory - noted, not edited: this port does not read it. **Bench**
+   (HackRF; owner's MEM.CSV kept aside and put back byte for byte): AM
+   and USB memories cycle at 0.5 s a visit (0.7 with a change of mode);
+   a carrier 12.6 dB over the noise (`hackrf_gen.py carrier`, -x 47; at
+   -x 35 it is 5.5 dB, under the margin) stopped it on its memory the
+   first time round, it stayed while the carrier did and went on 2.7 s
+   after it went, without stopping there again; a WFM station
+   (`hackrf_gen.py rds`, its pilot) stopped it on 99.0 MHz and not on an
+   empty 98.0, and released it 2.9 s after; the MEM chip read "02" and
+   stopped it; FT8 stopped it. Also: the clock's learning line printed
+   "0.9 ppm" for -0.96 (`%d` of the integer part loses the sign) - now
+   "-1.0". Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.
 

@@ -4,6 +4,22 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
+## START HERE — 28/11/2026, ~16:30: step 69 (the memory scan) IN FLASH, committed and pushed
+
+Step 68 pushed (3a096d4). Step 69 - `PORTING.md` 69: upstream's SCAN
+cell in `src/menus.c`, WFM's criterion the 19 kHz pilot - in flash
+(577 504 bytes, the commit's code), benched with the HackRF (AM, USB, WFM).
+The clock: hora_pc.sh's second run taught CALR -49.59 ppm (15:45).
+
+**The radio's state**: WEFAX at 7878.1 kHz; the owner's MEM.CSV as it
+was (two memories, bank 1). The PC rebooted at ~14:11: the console
+reader writes this session's scratchpad again.
+
+**Lessons**: `make flash` before the SWD work was done - again, twice
+this session (no call made with the wrong ELF this time; but it cost a
+power press). And `pgrep -f "hackrf_transfer -t"` in a wait loop matches
+the loop's own shell: it never ends - wait on the PID instead.
+
 ## START HERE — 28/11/2026, ~00:20: step 68 (the clock from the PC) IN FLASH, committed and pushed
 
 Steps 66-67 pushed (49be01c), the calibration note (f2dbf22) with this. Step 68 - `PORTING.md` 68: `tools/hora_pc.sh` sets

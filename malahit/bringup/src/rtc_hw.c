@@ -471,9 +471,12 @@ void rtc_hw_pon_anclado(const rtc_hw_datetime_t *dt, uint16_t frac_ms, uint16_t 
     RTC->BKP3R = calidad_ms;
 
     if (aprende == 1U) {
-        console_printf("  clock: %d ms off after %u s - %d.%u ppm; calibration %d -> %d ppm\n",
-                       (int32_t)(e * 1000.0f), dt_s,
-                       (int32_t)ppm, (uint32_t)((ppm < 0.0f ? -ppm : ppm) * 10.0f) % 10U,
+        /* the sign apart: "%d" of a -0.96 is "0" (28/11, it said "0.9") */
+        uint32_t d10 = (uint32_t)((ppm < 0.0f ? -ppm : ppm) * 10.0f + 0.5f);
+
+        console_printf("  clock: %d ms off after %u s - %s%u.%u ppm; calibration %d -> %d ppm\n",
+                       (int32_t)(e * 1000.0f), dt_s, (ppm < 0.0f) ? "-" : "+",
+                       d10 / 10U, d10 % 10U,
                        (int32_t)antes, (int32_t)rtc_hw_cal_ppm());
     } else if (aprende == 2U) {
         console_printf("  clock: %d ms off after %u s - not learnt (needs %u s, under %u s off)\n",
