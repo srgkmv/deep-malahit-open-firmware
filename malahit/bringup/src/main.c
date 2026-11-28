@@ -7160,6 +7160,66 @@ static int dial_tune(int64_t dial_hz)
 }
 
 /*
+ * THE BIG KNOB'S LONG PRESS - step 74, 28/11/2026. Upstream's "sacame de
+ * aqui" (its tune_encoder_poll(), the long_press branch, and
+ * modo_panel_entero()): one gesture that always gets back to "turning
+ * the knob tunes the radio", from anywhere, and the way out when the
+ * touch is dead.
+ *
+ * Upstream, in its order: the knob back to tuning if it was on anything
+ * else, and the menu closed if one was open; and ONLY IF THERE WAS
+ * NOTHING ELSE TO UNDO - so it does not take the gesture from whoever had
+ * a menu up - a full-panel digital mode switched off, the radio left
+ * listening on the mode under it and the spectrum back (upstream's
+ * owner, 29/10/2026: IDENT left the touch dead and the encoder alive,
+ * and from those eight modes there was no way out but the power key).
+ *
+ * Here the knob is on something else only inside a screen - the menus'
+ * cursor, a detail page's value, the keypad -, so the first half is
+ * menu_close(), every screen's one exit. The map's zoom is a full-panel
+ * mode's, so the long press over it leaves the mode, as upstream's does
+ * (its mando_mapa_gira() lets a long press through). The mode under a
+ * panel mode is modo_demod()'s: USB, NFM under AIS; radio_mode_set() is
+ * the mode screen's own path - decoders off, AIS's wide channel filter
+ * off, the screen repainted, the FRAM a second later. Not here:
+ * upstream's three long presses into the touch calibration (a resistive
+ * panel's rescue; this one is capacitive, and has no calibration), and
+ * a long press during a screenshot, which upstream's knob ignores
+ * (s_capt_on) and so does this one: the glass must not change under it.
+ */
+static uint8_t modo_panel_entero(int mode)
+{
+    return (uint8_t)(mode == RADIO_MODE_FT8 || mode == RADIO_MODE_HFDL
+                     || mode == RADIO_MODE_WSPR || mode == RADIO_MODE_AIS
+                     || mode == RADIO_MODE_ALE || mode == RADIO_MODE_JTTY
+                     || mode == RADIO_MODE_STANAG || mode == RADIO_MODE_IDENT);
+}
+
+static void knob_largo(void)
+{
+    int mode = radio_mode_get();
+
+    if (guarda_pantalla_quieta()) {
+        console_printf("  long press: a screenshot is on - ignored\n");
+        return;
+    }
+    if (menu_open_id() != MENU_NONE) {
+        menu_close();
+        console_printf("  long press: screen closed, the knob tunes\n");
+        return;
+    }
+    if (modo_panel_entero(mode)) {
+        int base = modo_demod(mode);
+
+        console_printf("  long press: out of %s, listening in %s\n",
+                       radio_mode_name(mode), radio_mode_name(base));
+        radio_mode_set(base);
+        return;
+    }
+    console_printf("  long press: nothing to undo - the knob tunes\n");
+}
+
+/*
  * CALIBRAR PPM - step 73, 28/11/2026. Upstream's (its main.c:
  * sam_current_ppm_error(), ppm_texto(), sam_calib_display_draw(),
  * cal_ppm_avisa(), menu_tile_cal_ppm_callback() and the AJ_CAL_PPM row),
@@ -10227,8 +10287,9 @@ int main(void)
                    && mando_mapa_gira(digi_mapa_visible(), digi_mapa_visible(), 0U,
                                       detents, 0, 0)) {
             /* The map shown: the knob is its zoom (step 64), upstream's
-             * mando_mapa_gira() - the long press that takes the knob back
-             * is not this port's gesture, so never "long" here. */
+             * mando_mapa_gira() - never "long" here: the long press is
+             * read on its own further down (knob_largo(), step 74) and
+             * leaves the mode, map and all. */
             digi_mapa_zoom(detents);
         } else if (detents != 0 && rotulos_jmp() && emisoras_hay()) {
             /*
@@ -10355,16 +10416,9 @@ int main(void)
             console_printf("  preamp -> %s\n", s_rf_preamp ? "ON" : "OFF");
         }
 
-        /*
-         * The long press has no job yet. It is READ anyway, because the
-         * counter it comes out of saturates nowhere and a gesture that
-         * is never collected would hand the next short press a stale
-         * answer; and it prints, because a long press that silently did
-         * nothing is indistinguishable from a button that stopped
-         * working.
-         */
+        /* The long press: upstream's "get me out" (step 74, knob_largo()). */
         if (encoder_take_long_press()) {
-            console_printf("  long press (nothing bound to it yet)\n");
+            knob_largo();
         }
 
         settings_tick();

@@ -2884,6 +2884,26 @@ Each step should end with something visible on the radio.
    `Tuner REF :`) and SAM
    was locked at once. Left at the nominal 22 MHz: the real calibration
    wants a broadcast carrier on the outdoor antenna.
+74. **The big knob's long press.** *28/11/2026, from flash, asked by
+   the owner* (the third of the review's list). Upstream's "get me out"
+   (its tune_encoder_poll(), the long_press branch, and
+   modo_panel_entero()), `knob_largo()` in main.c: a screen up - the
+   menus, a detail page, the keypad, Information, the clock, the QTH -
+   is closed (`menu_close()`, every screen's exit: here the knob is on
+   something other than the dial only inside one); and only if there
+   was nothing else to undo, a full-panel digital mode (FT8, HFDL, WSPR,
+   AIS, ALE, JTTY, STANAG, IDENT) is left for the mode under it - USB,
+   NFM under AIS - through `radio_mode_set()`, the mode screen's own
+   path, so the spectrum comes back and the map goes with the mode (the
+   way out when the touch is dead: upstream's owner, 29/10/2026, IDENT).
+   Not here: upstream's three long presses into the touch calibration (a
+   resistive panel's rescue), and a long press during a screenshot is
+   ignored, as upstream's knob is. **On the radio**, the press injected
+   over SWD (`mwb` 1 into up_encoder.o's `s_long_presses`, from the map
+   file): Settings closed; FT8 -> USB with the spectrum; FT8 with the
+   map -> USB, and FT8 entered again came back without the map; AIS ->
+   NFM; a second press in NFM "nothing to undo".
+   This flash also carries step 73's renamed console lines.
    Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.

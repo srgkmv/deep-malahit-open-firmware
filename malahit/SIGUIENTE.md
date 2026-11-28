@@ -4,7 +4,27 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
-## START HERE — 28/11/2026, ~21:10: step 73 (Calibrar PPM) IN FLASH, committed and pushed
+## START HERE — 28/11/2026, ~21:25: step 74 (the knob's long press) IN FLASH, committed and pushed
+
+Step 73 committed and pushed (13d521d). Step 74 - `PORTING.md` 74:
+upstream's long press of the big knob, `knob_largo()` in main.c - a
+screen closed, or else a full-panel digital mode left for USB/NFM - in
+flash (597 296 bytes, CRC-32 EFD55BEB, the working tree's code; step
+73's renamed console lines with it, so flash and tree agree again),
+benched over SWD.
+
+**The radio's state**: WEFAX 7878.1 kHz, as before the bench.
+
+**A long press on the bench**: `mwb <addr> 1` without halting, the
+address of `.bss.s_long_presses` from `build_flash/bringup.map` - the
+one in `up_encoder.o` (the big knob; `up_encoder2.o` is the small one).
+Short presses: `s_presses` the same way.
+
+**Next, the owner's order**: 4 firmware update from the disk, 5
+spectrum/screen and the rest, 6 USB CAT; then the outdoor antenna (and
+Calibrar PPM's real run).
+
+## 28/11/2026, ~21:10: step 73 (Calibrar PPM) IN FLASH, committed and pushed
 
 **Flash and commit differ by two console strings**: flash holds CRC-32
 644F72CB (benched); the commit renames the tuner's reference from "X1"
@@ -97,7 +117,7 @@ Contorno (line smoothing passes); Cascada (waterfall speed, 5 steps);
 Analizador (the audio spectrum at 2400..150 Hz instead of RF); Reposo
 (screen sleep).
 
-**Controls**: the big knob's LONG PRESS - upstream's "get me out": knob
+**Controls**: ~~the big knob's LONG PRESS~~ (done, step 74) - upstream's "get me out": knob
 back to tuning, menu closed, a full-panel digital mode switched off (the
 way out with a dead touch); here "nothing bound to it yet". Mando
 (reversed knob).
