@@ -2358,6 +2358,21 @@ uint8_t digi_toque(uint16_t x, uint16_t y, uint8_t nuevo)
         }
         if (s_mapa && digi_mapa_toque(x, y, nuevo)) { return 1U; }
     }
+    /*
+     * AND FT8'S ROWS, THE MOVES TOO - 28/11/2026. A finger dragged on them
+     * scrolls the list (upstream's ft8_lista_arrastra(), "EL DEDO SUBE LA
+     * LISTA DE FT8"); the code was in the FT8 branch below since step 57,
+     * behind the line that drops every move - it never ran. Down brings
+     * the older ones; back at the bottom, the list follows the new again.
+     */
+    if (!nuevo && ft8_modo_activo()) {
+        if (y >= (uint16_t)(DIGI_SCOPE_Y + UDG_HDR_H)) {
+            (void)ft8_lista_arrastra(&s_ft8_acum, (int16_t)((int16_t)y - s_ft8_y),
+                                     (uint8_t)UDG_LINE_H, &s_ft8_subidos);
+            s_ft8_y = (int16_t)y;
+        }
+        return 1U;
+    }
     if (!nuevo) { return 1U; }
 
     /*
@@ -2471,18 +2486,12 @@ uint8_t digi_toque(uint16_t x, uint16_t y, uint8_t nuevo)
     if (ft8_modo_activo()) {
         ft8_sync();
         if (y >= (uint16_t)(DIGI_SCOPE_Y + UDG_HDR_H)) {
-            /* the rows: a finger dragged scrolls them, upstream's
-             * ft8_lista_arrastra() - down brings the older ones */
-            if (nuevo) {
-                s_ft8_acum = 0;
-            } else {
-                (void)ft8_lista_arrastra(&s_ft8_acum, (int16_t)((int16_t)y - s_ft8_y),
-                                         (uint8_t)UDG_LINE_H, &s_ft8_subidos);
-            }
+            /* the rows: a press starts a drag, whose moves are taken
+             * above (the drop of moves comes before this branch) */
+            s_ft8_acum = 0;
             s_ft8_y = (int16_t)y;
             return 1U;
         }
-        if (!nuevo) { return 1U; }
         if (ui_digi_boton_hit(&s_st, x, y)) {
             ft8_modo_borra();           /* upstream's: the list, not the capture */
             digi_ft8_borra();

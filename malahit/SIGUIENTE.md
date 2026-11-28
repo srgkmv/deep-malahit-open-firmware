@@ -4,6 +4,20 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
+## START HERE — 28/11/2026, ~16:50: step 70 (FT8's list under the finger) IN FLASH, committed and pushed
+
+Step 69 pushed (c6ad6f2). Step 70 - `PORTING.md` 70: the FT8 rows' drag,
+whose moves digi_toque() dropped - in flash (577 656 bytes, the commit's
+code), benched. Radio back in WEFAX 7878.1 kHz.
+
+**A vertical drag on the bench** without new firmware: `ui_hold x y ms`
+and, while it holds, write the new y into `s_hold_y` (16 bit; nm gives
+the address) from an OpenOCD TCL loop - the hold reads it every poll.
+
+**Left of upstream**: wfx_recoloca (re-slant a saved chart). Then the
+outdoor antenna and every decoder on the air (the owner's plan), the
+memory scan on real signals too.
+
 ## START HERE — 28/11/2026, ~16:30: step 69 (the memory scan) IN FLASH, committed and pushed
 
 Step 68 pushed (3a096d4). Step 69 - `PORTING.md` 69: upstream's SCAN

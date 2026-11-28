@@ -2759,7 +2759,23 @@ Each step should end with something visible on the radio.
    empty 98.0, and released it 2.9 s after; the MEM chip read "02" and
    stopped it; FT8 stopped it. Also: the clock's learning line printed
    "0.9 ppm" for -0.96 (`%d` of the integer part loses the sign) - now
-   "-1.0". Only at step 8 does the bulk of
+   "-1.0".
+70. **FT8's list under the finger.** *28/11/2026, from flash, asked by the
+   owner.* Upstream's "EL DEDO SUBE LA LISTA DE FT8" (23/10/2026): a
+   finger dragged on the rows scrolls the 48 kept through the 14 shown,
+   down for the older; back at the bottom the list follows the new again,
+   and while it is up, what is being read stays put as messages come in
+   (`s_ft8_subidos` grows by what ft8_modo_metidas() says came in - port
+   of step 57). The drag code had been in `digi_toque()`'s FT8 branch
+   since step 57 and never ran: the line that drops every move for the
+   modes that only take taps (after the map's, step 64) came before it.
+   The moves on the rows are now taken above that line. **Bench**: 17
+   decodes from `hackrf_gen.py ft8` (six stations, three slots), a held
+   finger moved by SWD (`ui_hold` and writes to its `s_hold_y`: the bench
+   swipe is horizontal only): 100 px down showed the 3 older (subidos 3,
+   clipped by ft8_lista_escoge() to what there is), 100 px up back to the
+   newest (0); scrolled, 18 more decodes came in - subidos 3 -> 21 - and
+   the rows area was identical to the pixel. Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.
 
