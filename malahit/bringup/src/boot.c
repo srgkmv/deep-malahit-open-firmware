@@ -28,6 +28,7 @@
  * factory firmware's literal says so.
  */
 #define SYSMEM_BOOTLOADER   0x1FF09800UL
+#define BOOT_DFU_MARCA      0x44465531UL    /* "DFU1" in RTC->BKP4R: back from DFU */
 
 /* PA1 must read 0 on every one of these samples, spaced by SAMPLE_GAP
  * loop passes. At 64 MHz HSI, which is what a cold boot runs on here,
@@ -203,6 +204,32 @@ void boot_dfu_check(void)
         return;
     }
 
+    /* PC6 is already high from above: boot_dfu_salta() leaves it. */
+    boot_dfu_salta();
+}
+
+/*
+ * THE JUMP ITSELF - step 72: from boot_dfu_check() at power-on, and from a
+ * running radio (the Information screen's "DFU mode", src/info.c). The
+ * part made as close to reset as this can make it - quiesce() - then MSP
+ * and PC from the system bootloader. The rail and HSE stay as they are
+ * (quiesce()'s comment), so a running radio stays powered in DFU.
+ */
+void boot_dfu_salta(void)
+{
+    /*
+     * AND BACK ON AFTERWARDS (step 72). Leaving DFU - dfu-util's ":leave"
+     * - starts this firmware without a reset and without the power key,
+     * and boot_power_check() would put the radio to sleep. A mark in RTC
+     * backup register 4 (0-3 are the clock's) says "this start comes from
+     * a DFU session" once; registers only, no globals: this runs before
+     * .data too.
+     */
+    RCC->APB4ENR |= RCC_APB4ENR_RTCAPBEN;
+    (void)RCC->APB4ENR;
+    PWR->CR1 |= PWR_CR1_DBP;
+    RTC->BKP4R = BOOT_DFU_MARCA;
+
     /* PC6 is already high from above, and nothing in quiesce() or in the
      * bootloader touches GPIOC: the supply stays latched for as long as
      * DFU lasts. */
@@ -370,6 +397,15 @@ void boot_power_check(void)
 {
     if (SCB->VTOR >= 0x20000000UL) {
         return;     /* a RAM image over SWD: somebody is at the bench */
+    }
+
+    /* Back from a DFU session (step 72, boot_dfu_salta()): on, once. */
+    RCC->APB4ENR |= RCC_APB4ENR_RTCAPBEN;
+    (void)RCC->APB4ENR;
+    if (RTC->BKP4R == BOOT_DFU_MARCA) {
+        PWR->CR1 |= PWR_CR1_DBP;
+        RTC->BKP4R = 0U;
+        return;
     }
 
     key_input();

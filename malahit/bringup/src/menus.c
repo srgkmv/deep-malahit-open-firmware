@@ -39,6 +39,7 @@
 #include "stanag_modo.h"
 #include "ident.h"
 #include "estereo.h"      /* src/ - the 19 kHz pilot: WFM's "a station" in a scan */
+#include "info.h"         /* src/ - the Information screen (step 72) */
 #include "emisoras.h"     /* ../../User - emisoras_hay() */
 
 /* What ui_cfg.c draws the range line in, defined once in fonts_menu.c. */
@@ -362,7 +363,7 @@ typedef enum {
     AJ_TEMA, AJ_PALETA, AJ_ESTILO, AJ_VOL,
     AJ_SUAV, AJ_PUENTE, AJ_TRAZA,
     AJ_IDIOMA, AJ_BRILLO, AJ_ESTEREO,
-    AJ_HORA, AJ_QTH, AJ_USB, AJ_BD
+    AJ_HORA, AJ_QTH, AJ_USB, AJ_BD, AJ_INFO
 } aj_id_t;
 
 /*
@@ -411,6 +412,8 @@ static const struct { texto_t nombre; uint8_t pag; uint8_t id; } k_aj[] = {
      * bootloader; here a tap switches it on and off (usbdisco.h). Not
      * kept in the FRAM: every power-on starts with it off. */
     { T("Disco USB", "USB disk"),      AJ_PAG_EQUIPO,   AJ_USB    },
+    /* upstream's, last on its page (step 72, src/info.c) */
+    { T("Información", "Information"), AJ_PAG_EQUIPO,   AJ_INFO   },
 };
 #define N_AJ ((uint8_t)(sizeof k_aj / sizeof k_aj[0]))
 
@@ -691,6 +694,17 @@ static void aj_toca(uint8_t id)
         /* Off: detaches - the PC should have ejected it first. */
         if (usbdisco_activo()) { usbdisco_cierra(); } else { usbdisco_abre(); }
         break;
+    case AJ_INFO:
+        /* An action, as upstream's: its screen (src/info.c). */
+        s_det = DET_NINGUNO;
+        s_pressed = -1;
+        s_open = MENU_INFO;
+        info_abre();
+        info_rellena(&s_grid);
+        ui_grid_draw(&s_grid);
+        radio_act_refresh();
+        console_printf("  menu -> Informacion\n");
+        return;
     case AJ_SQL:   det_open(DET_SQL); return;
     case AJ_AGC:   radio_agc_cycle(); break;
     case AJ_BW:    radio_bw_cycle();  break;
@@ -1006,6 +1020,45 @@ static void mem_graba(uint8_t bk, uint8_t c)
         console_printf("  *** MEM: bank %u memory %u kept, but NOT written to %s"
                        " - %s ***\n", (uint32_t)bk + 1U, (uint32_t)c + 1U,
                        memfram_donde_txt(), memfram_porque());
+    }
+}
+
+/* Step 72: MEM.CSV again from the table in RAM - a format or an erase has
+ * taken the disk's. The default names and their line as mem_graba() puts
+ * them. */
+uint8_t menu_mem_reguarda(void)
+{
+    static const char *serie[BANCO_N];
+    uint8_t b, n = 0U;
+
+    for (b = 0U; b < (uint8_t)BANCO_N; b++) { n = (uint8_t)(n + banco_usadas(b)); }
+    if (n == 0U) { return 0U; }
+    for (b = 0U; b < (uint8_t)BANCO_N; b++) { serie[b] = k_banco_nombres[b][idioma()]; }
+    banco_nombres_pon(serie, (uint8_t)BANCO_N,
+                      tr("Para ponerle nombre a un banco, quita la almohadilla"
+                         " y escribe el tuyo:",
+                         "To name a bank, remove the hash and write your own:"));
+    return banco_guarda(s_mem_csv, (uint32_t)sizeof s_mem_csv);
+}
+
+/* Step 72: the Information screen's live rows, a second at a time - only
+ * the cells whose text changed are drawn again. */
+void menu_info_poll(void)
+{
+    uint16_t c;
+    int8_t   i;
+
+    int8_t   cur, pre;
+
+    if (s_open != MENU_INFO || !info_poll()) { return; }
+    cur = s_grid.cursor;                /* the knob's and the finger's, kept */
+    pre = s_grid.pressed;
+    info_rellena(&s_grid);
+    s_grid.cursor  = cur;
+    s_grid.pressed = pre;
+    c = info_cambios();
+    for (i = 0; i < (int8_t)s_grid.n; i++) {
+        if (c & (uint16_t)(1U << i)) { ui_grid_draw_one(&s_grid, i); }
     }
 }
 
@@ -1763,7 +1816,7 @@ static void dibuja(void)
 {
     if (s_open == MENU_HORA)         { hora_dibuja(); return; }
     if (s_open == MENU_QTH)          { qth_dibuja(); return; }
-    if (s_open == MENU_PASO)         { ui_grid_draw(&s_grid); }
+    if (s_open == MENU_PASO || s_open == MENU_INFO) { ui_grid_draw(&s_grid); }
     else if (s_open == MENU_TECLADO) { ui_kbd_draw(&s_kbd); }
     else                             { ui_cfg_draw(&s_cfg); }
 }
@@ -1888,11 +1941,18 @@ int menu_touch_down(uint16_t x, uint16_t y, int nuevo)
         return 1;
     }
 
-    h = (s_open == MENU_PASO) ? ui_grid_hit(x, y) : ui_cfg_hit(x, y);
+    h = (s_open == MENU_PASO || s_open == MENU_INFO) ? ui_grid_hit(x, y) : ui_cfg_hit(x, y);
     if (h < 0) { return 1; }
 
     /* A cell beyond the ones in use is background, not a target. */
-    if (s_open == MENU_PASO) {
+    if (s_open == MENU_INFO) {
+        if (h < UIG_CELLS && h >= (int8_t)s_grid.n) { return 1; }
+        if (h == UIG_HIT_PREV && !s_grid.nav_on[0]) { return 1; }
+        if (h == UIG_HIT_NEXT && !s_grid.nav_on[1]) { return 1; }
+        if (h > UIG_HIT_NEXT) { return 1; }
+        s_grid.pressed = h;
+        ui_grid_draw_one(&s_grid, h);
+    } else if (s_open == MENU_PASO) {
         if (h < UIG_CELLS && h >= (int8_t)s_grid.n) { return 1; }
         if (h >= UIG_CELLS) { return 1; }        /* one page: nav is off */
         s_grid.pressed = h;
@@ -1951,6 +2011,17 @@ void menu_touch_up(void)
  */
 static void elige(int8_t h)
 {
+    if (s_open == MENU_INFO) {
+        uint8_t pag = s_grid.pagina;
+        int8_t  cur = s_grid.cursor;
+
+        info_toca(h);
+        if (s_open != MENU_INFO) { return; }        /* DFU does not come back anyway */
+        info_rellena(&s_grid);
+        if (s_grid.pagina == pag) { s_grid.cursor = cur; }
+        ui_grid_draw(&s_grid);
+        return;
+    }
     if (s_open == MENU_PASO) {
         s_grid.pressed = -1;
         radio_step_set((uint32_t)h);
@@ -1999,7 +2070,7 @@ static void elige(int8_t h)
 
         aj_toca(id);
         if (id == AJ_TEMA || id == AJ_IDIOMA || id == AJ_HORA || id == AJ_QTH
-            || s_det != DET_NINGUNO) { return; }  /* drawn already */
+            || id == AJ_INFO || s_det != DET_NINGUNO) { return; }  /* drawn already */
         s_cfg.cel[h].valor = aj_valor(id);
         s_cfg.cursor = cur;
         ui_cfg_draw_one(&s_cfg, h);
@@ -2045,7 +2116,7 @@ static void elige(int8_t h)
  */
 static int8_t cursor_ini(void)
 {
-    if (s_open == MENU_PASO) {
+    if (s_open == MENU_PASO || s_open == MENU_INFO) {
         return (s_grid.marcada != 0xFFU) ? (int8_t)s_grid.marcada : 0;
     }
     return (s_cfg.marcada != 0xFFU) ? (int8_t)s_cfg.marcada : 0;
@@ -2061,7 +2132,7 @@ void menu_knob(int32_t d)
     if (s_open == MENU_QTH)  { qth_knob(d); return; }
     if (s_open == MENU_AJUSTES && s_det != DET_NINGUNO) { det_add(d); return; }
 
-    if (s_open == MENU_PASO) {
+    if (s_open == MENU_PASO || s_open == MENU_INFO) {
         was = s_grid.cursor;
         now = (int8_t)((was < 0 ? cursor_ini() : was + d));
         if (now < 0) { now = 0; }
@@ -2110,7 +2181,7 @@ void menu_knob_press(void)
     if (s_open == MENU_HORA) { hora_knob_press(); return; }
     if (s_open == MENU_QTH)  { qth_knob_press(); return; }
     if (s_open == MENU_AJUSTES && s_det != DET_NINGUNO) { det_close(); return; }
-    c = (s_open == MENU_PASO) ? s_grid.cursor : s_cfg.cursor;
+    c = (s_open == MENU_PASO || s_open == MENU_INFO) ? s_grid.cursor : s_cfg.cursor;
     if (c < 0) { c = cursor_ini(); }
     elige(c);
 }

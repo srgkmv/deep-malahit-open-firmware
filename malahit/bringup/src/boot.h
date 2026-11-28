@@ -20,6 +20,10 @@
  */
 void boot_dfu_check(void);
 
+/* The jump to the ROM bootloader, from wherever (step 72): the part made
+ * as close to reset as it can be, then the system bootloader. */
+void boot_dfu_salta(void) __attribute__((noreturn));
+
 /*
  * THE POWER BUTTON - SW3 on PC13, which is also wake-up pin WKUP4.
  *

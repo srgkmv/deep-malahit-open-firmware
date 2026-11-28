@@ -2808,7 +2808,41 @@ Each step should end with something visible on the radio.
    point between the two receptions' phasing), no seam at the block
    edges. Another chart: ten detents moved the line 378 -> 388 and not the
    dial; the line on the left edge and OK: "The chart is left as it is",
-   the file untouched; 4 s later the panel the fax's again. Only at step 8 does the bulk of
+   the file untouched; 4 s later the panel the fax's again.
+72. **The Information screen.** *28/11/2026, from flash, asked by the
+   owner* (the first of the review's list, SIGUIENTE.md). Upstream's
+   GRID_INFO (its main.c, INFO_*), Ajustes > Equipo > Información, on
+   upstream's paged grid, in `src/info.c`: page 1 always - version (the
+   port's step, and the CRC-32 of the image in flash, which `make` now
+   prints of bringup.bin), MCU (STM32H743, revision, clock), flash
+   (image of bank 1), RAM (AXI), TCM and D2, USB disk, chip temperature,
+   battery, time on, RTC (set how long ago, CALR), **DFU mode** and
+   **Format disk** (two taps each: the first arms the row and says what
+   the second does). **Five taps in a row on the version** (counting down
+   from the third) open, until power-off, page 2, the disk - chip and
+   JEDEC, serial, file system, room, memories and where MEM.CSV is, the
+   **map** (delete), **load data** (BD.BIN now, the boot's own path),
+   **erase whole chip** (a block a pass, then formatted) - and page 3,
+   the status line's measures: frame, DSP, ADC and clipping, floor and
+   SNR, I/Q phase and gain, mirror, display DMA, audio DMA, reset cause,
+   boot time, FRAM saves. Upstream's GD32 rows (IPA, EXMC bus, Si5351
+   zone 7, resistive touch...) are not here; where the question exists
+   the row is upstream's with this board's answer. **The port's own**:
+   after a format or an erase MEM.CSV is written back from RAM - the
+   memories live on the disk here (`menu_mem_reguarda()`); and DFU from
+   the running radio is boot.c's jump (`boot_dfu_salta()`, factored out
+   of the power-on gesture) with a mark in RTC backup register 4, so the
+   start after dfu-util's `:leave` - no reset, no power key - stays on
+   instead of going to standby. Live rows refresh a second at a time,
+   only the cells that changed. **On the radio**: every row read; five
+   taps opened pages 2 and 3; the disk backed up, formatted from the
+   screen - "done; memories back", MEM.CSV byte for byte, the files put
+   back identical; DFU from the screen enumerated 0483:df11, `dfu-util -a
+   0 -s 0x08000000:leave -D bringup.bin` rewrote the image and the radio
+   came back on by itself (the first try, before the mark, went to
+   standby); Load data "no BD.BIN"; map and erase armed and disarmed
+   (not run: the owner's catalogue map and station database live there).
+   Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.
 

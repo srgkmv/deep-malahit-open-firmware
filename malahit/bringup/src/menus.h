@@ -35,7 +35,8 @@ typedef enum {
     MENU_TECLADO,       /* the frequency keypad: no button of its own */
     MENU_MEM,           /* the memory channels: the MEM chip in the header */
     MENU_HORA,          /* the radio clock, Settings > Digital (src/hora.c, step 56) */
-    MENU_QTH            /* the locator, Settings > Device (src/qth.c, step 57) */
+    MENU_QTH,           /* the locator, Settings > Device (src/qth.c, step 57) */
+    MENU_INFO           /* Information, Settings > Device (src/info.c, step 72) */
 } menu_t;
 
 /* Which screen is up; MENU_NONE when the spectrum is showing. The main
@@ -67,6 +68,12 @@ void        menu_mem_scan_poll(void);
 uint8_t     menu_mem_scan_activo(void);
 void        menu_mem_scan_para(void);
 void        radio_mem_chip(const char *num);
+
+/* MEM.CSV written again from the bank in RAM - after a format (step 72):
+ * the memories live on the disk. 1 if written. And the Information
+ * screen's heartbeat, from the main loop. */
+uint8_t     menu_mem_reguarda(void);
+void        menu_info_poll(void);
 
 /* src/memfram.c: where MEM.CSV is this boot, and why the last write was
  * refused ("" when it was not). */

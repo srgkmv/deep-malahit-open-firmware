@@ -1016,6 +1016,7 @@ $(BUILD_DIR)/$(TARGET).elf: $(OBJECTS) $(LDSCRIPT)
 
 $(BUILD_DIR)/%.bin: $(BUILD_DIR)/%.elf
 	$(OBJCOPY) -O binary -S $< $@
+	@python3 -c "import sys,zlib; d=open(sys.argv[1],'rb').read(); print('  image %u bytes, CRC-32 %08X - the Information screen says the same' % (len(d), zlib.crc32(d)))" $@
 
 $(BUILD_DIR)/%.hex: $(BUILD_DIR)/%.elf
 	$(OBJCOPY) -O ihex $< $@

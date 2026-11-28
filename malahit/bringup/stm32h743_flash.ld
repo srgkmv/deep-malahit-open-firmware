@@ -149,9 +149,11 @@ SECTIONS
     .d2sram (NOLOAD) :
     {
         . = ALIGN(32);
+        _sd2sram = .;       /* step 72: the Information screen's "TCM and D2" */
         *(.d2sram)
         *(.d2sram*)
         . = ALIGN(4);
+        _ed2sram = .;
     } >D2SRAM
 
     ._user_heap_stack (NOLOAD) :

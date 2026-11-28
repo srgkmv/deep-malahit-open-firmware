@@ -4977,6 +4977,7 @@ static uint8_t rf_autorange(void)
 #include "digi_mapa.h"     /* src/ - the map, step 64 */
 #include "guarda.h"        /* src/ - pictures to the disk, step 66 */
 #include "recoloca.h"      /* src/ - a saved WEFAX chart re-aligned (step 71) */
+#include "info.h"          /* src/ - the Information screen (step 72) */
 #include "mando_mapa.h"    /* ../../User - the knob on the map */
 #include "emisoras.h"     /* ../../User - emisoras_hay(), step 62 */
 #include "rtc_hw.h"       /* ../../User/rtc_hw.h - upstream's contract */
@@ -8121,7 +8122,8 @@ static void act_values(void)
     s_act.active[2] = (uint8_t)(m == MENU_PASO);
     s_act.active[3] = 0U;
     s_act.active[4] = nr_ss_get_enabled() ? 1U : 0U;
-    s_act.active[5] = (uint8_t)(m == MENU_AJUSTES || m == MENU_HORA || m == MENU_QTH);
+    s_act.active[5] = (uint8_t)(m == MENU_AJUSTES || m == MENU_HORA || m == MENU_QTH
+                                || m == MENU_INFO);
 }
 
 /*
@@ -8184,6 +8186,28 @@ __attribute__((noinline)) void ui_tap(int x, int y)
 __attribute__((noinline)) void radio_sintoniza(uint32_t hz)
 {
     (void)dial_tune((int64_t)hz);
+}
+
+/* Step 72, src/info.c's: the measures the status line printed last, a
+ * notice on the panel, and the settings saved now if they differ (before
+ * the DFU jump, which no power-off follows). */
+static radio_medidas_t s_med;
+
+void radio_medidas(radio_medidas_t *m) { *m = s_med; }
+
+void radio_cartel(const char *titulo, const char *linea) { ui_prompt(titulo, linea, 0, 0); }
+
+void radio_guarda_ajustes_ya(void)
+{
+    settings_t cur;
+
+    if (!SETTINGS_LIVE) { return; }
+    settings_now(&cur);
+    if (!settings_same(&cur, &s_set_saved) && settings_save(&cur)) {
+        s_set_saved = cur;
+        s_set_seen  = cur;
+        console_printf("  saved now (FRAM slot %d, seq %u)\n", settings_slot(), settings_seq());
+    }
 }
 
 /* The MEM chip while a memory scan runs (step 69, upstream's
@@ -9900,6 +9924,7 @@ int main(void)
      * and this is the last line before the radio is a radio. Measured
      * 20/11/2026: 2.5-2.6 s with SELFTEST 0, 36.6-36.9 s with SELFTEST 1.
      */
+    s_med.boot_ms = board_millis();     /* the Information screen's "At boot" */
     console_printf("Boot      : screen and audio up %u ms after SysTick "
                    "started (SELFTEST %u)\n\n", board_millis(),
                    (uint32_t)SELFTEST);
@@ -10016,6 +10041,7 @@ int main(void)
         guarda_poll();                  /* screenshots, SSTV, WEFAX to the disk (step 66) */
         menu_mem_scan_poll();           /* the memory scan (step 69) */
         recoloca_poll();                /* a saved chart re-aligned (step 71) */
+        menu_info_poll();               /* the Information screen's live rows (step 72) */
         if (!guarda_pantalla_quieta()) {
             rds_marq_poll();            /* the header's RDS strip, in WFM */
             emis_poll();                /* and outside it, who is on the dial (step 62) */
@@ -10585,6 +10611,27 @@ int main(void)
                        ili9488_dma_on() ? "dma" : "pol",
                        ili9488_q_depth_max(), spi3_dma_failures(),
                        ili9488_q_stalls(), spi3_dma_flags_seen());
+
+        /* and kept for the Information screen's measures page (step 72) */
+        s_med.frame_us  = per_us;
+        s_med.dsp_us    = dsp_us;
+        s_med.adc_pct   = (uint8_t)s_cap_used_pct;
+        s_med.adc_clip  = (uint8_t)(s_cap_clipped != 0);
+        s_med.floor_db  = (int16_t)floor_db;
+        s_med.snr_db    = (int16_t)(pk.db - floor_db);
+        s_med.iq_fase   = iqbal_fase_grados();
+        s_med.iq_gan    = iqbal_gan_db();
+        s_med.espejo_db = (int16_t)iqbal_espejo_db();
+        {
+            uint32_t n = 0U, fe = 0U;
+
+            spi3_dma_counts(&n, &fe);
+            s_med.lcd_n = n;
+        }
+        s_med.lcd_fallos  = spi3_dma_failures();
+        s_med.lcd_esperas = ili9488_q_stalls();
+        s_med.sai_err     = sai1_dma_errors();
+        s_med.sai_vacios  = sai1_tx_underruns();
 
         /*
          * ONCE PER RESULT, NOT ONCE PER FRAME. iqbal_ab_hay() is sticky -

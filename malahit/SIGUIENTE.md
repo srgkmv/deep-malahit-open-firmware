@@ -4,6 +4,75 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
+## START HERE — 28/11/2026, ~20:20: step 72 (the Information screen) IN FLASH, committed and pushed
+
+Step 71 pushed (97f7fe7). Step 72 - `PORTING.md` 72: `src/info.c`,
+upstream's Información with its five taps, DFU and format from the
+screen - in flash (593 872 bytes, CRC-32 090FB2A1, the commit's code),
+tested. The owner's order for the review's list (below): 1 Info
+(done), 2 Calibrar PPM, 3 the knob's long press, 4 firmware update from
+the disk, 5 spectrum/screen and the rest, 6 USB CAT; THEN the outdoor
+antenna and every decoder on the air.
+
+**Do not address the radio's disk as /dev/sdX**: after the PC's reboot
+/dev/sdc became another disk (931 GB, unmounted) and the radio's came up
+as sdd. Use /dev/disk/by-label/DEEPSDR and check the mount point is not
+empty before copying (a `cp "$MP"/*` with MP empty reads /).
+
+## UPSTREAM AGAINST THE PORT - the review of 28/11/2026, ~17:45 (asked by the owner)
+
+What upstream has and this port does not, found by going through
+upstream's settings table (k_ajustes[]: 39 entries, the port 22), its
+screens (GRID_*), the header's chips, the knob, the Info screen, USB and
+the bootloader. The owner's order: as proposed (Info first - done, step
+72).
+
+**The Information screen** (Ajustes > Equipo > Información; upstream
+main.c INFO_*) - none here. Basic page: version, MCU, flash, SRAM, TCM,
+USB serial port (CAT on/off), chip temperature, battery, clock, RTC,
+**DFU mode** (two taps), **Format disk** (two taps). FIVE TAPS ON THE
+VERSION ROW open the advanced page: external flash, serial number, file
+system, format, **map** (delete, two taps), waterfall, **room for
+photos**, **load data** (BD.BIN without a restart), **erase whole chip**
+(then formats), and the radio's measures (display DMA/bus, frame, loop,
+audio load, stack, saves, at boot, resets, I/Q quadrature, zone-7 mult,
+I/Q mirror, harmonics, stick USB, voltage calibration, SAM range, band
+clashes). The port does format/erase/BD only over SWD.
+
+**Firmware update from the USB disk** - upstream's bootloader takes an
+update.bin from the disk (User/cargador.c, boot/). Here: SWD or ROM DFU.
+For a closed radio this matters.
+
+**Radio**: Calibrar PPM - the frequency calibration from a SAM lock on an
+AM carrier (the radio is -11 ppm; FT8/WSPR on the air want it); NCO
+tuning (setting + header chip: tune inside the I/Q band without moving
+the LO); RF AGC and Gain (upstream's PGA; here manual ATT and preamp);
+the ATT chip's tap; Altavoz + the SPK chip (speaker amp off); the OVR
+chip; Filtro FM (WFM IF 80/96 kHz); RDS on/off (always on here).
+
+**Spectrum and screen**: Zoom 1-8x; Escala (dB range) and Autoescala;
+Contorno (line smoothing passes); Cascada (waterfall speed, 5 steps);
+Analizador (the audio spectrum at 2400..150 Hz instead of RF); Reposo
+(screen sleep).
+
+**Controls**: the big knob's LONG PRESS - upstream's "get me out": knob
+back to tuning, menu closed, a full-panel digital mode switched off (the
+way out with a dead touch); here "nothing bound to it yet". Mando
+(reversed knob).
+
+**Digital**: CW pitch, CW speed, CW auto-lock (here only the measured
+wpm is shown). RTTY shift/baud are header buttons here, inversion is
+RTTY-L/U; WEFAX lpm is its header button: covered.
+
+**USB CAT**: a Kenwood TS-2000 over a USB serial port (User/cat.c,
+usb_cdc*.c) for WSJT-X, fldigi, hamlib - here USB is the disk only.
+
+**Simplified here, not missing**: SSTV's mode grid (a button cycles
+them), HFDL's channel grid (a button cycles them).
+
+**Not for this hardware**: Táctil / Calibrar táctil (upstream's resistive
+panel; this one is capacitive), Muestreo 96/192 kHz (another front end).
+
 ## START HERE — 28/11/2026, ~17:25: step 71 (a saved chart re-aligned) IN FLASH, committed and pushed
 
 Step 70 pushed (9ede610). Step 71 - `PORTING.md` 71: upstream's
