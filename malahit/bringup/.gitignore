@@ -3,3 +3,4 @@ build/
 *.d
 *.map
 build_flash/
+build_cargador/

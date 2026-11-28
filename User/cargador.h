@@ -57,7 +57,11 @@
  * el cargador no puede borrarse a si mismo) y estar alineada a 512 por lo
  * menos (el VTOR).  0x08008000 cumple las dos: es el principio del S2.
  */
+/* Malahit port: its own map (the STM32H743's 128 kB sectors) comes in by
+ * -D; nothing here changes when it does not. */
+#ifndef CARGA_APP_BASE
 #define CARGA_APP_BASE      0x08008000UL
+#endif
 /*
  * HASTA DONDE BORRA EL CARGADOR, Y DEPENDE DEL CHIP - 16/10/2026.
  *
@@ -80,10 +84,12 @@
  * el SCB->VTOR- los vigila tools/mapa.py, y por eso la variante lleva su
  * propio .ld en vez de parchear el de siempre.
  */
+#ifndef CARGA_BORRA_HASTA
 #ifdef CHIP_F470VG
 #define CARGA_BORRA_HASTA   0x08100000UL    /* 1024 kB: GD32F470VGT6 */
 #else
 #define CARGA_BORRA_HASTA   0x08080000UL    /*  512 kB: GD32F450VET6 */
+#endif
 #endif
 #define CARGA_TAM_MAX       (CARGA_BORRA_HASTA - CARGA_APP_BASE)
 /* 491.520 en el 450, 1.015.808 en el 470. */
@@ -95,7 +101,9 @@
  * Va en un desplazamiento FIJO, detras del vector de interrupciones, para
  * que el cargador la encuentre sin tener que saber cuanto mide el vector.
  */
+#ifndef CARGA_CAB_OFF
 #define CARGA_CAB_OFF       0x200UL
+#endif
 #define CARGA_CAB_ADDR      (CARGA_APP_BASE + CARGA_CAB_OFF)
 #define CARGA_CAB_BYTES     16U
 #define CARGA_CAB_MAGIA     0x52445344UL   /* "DSDR" en un volcado */

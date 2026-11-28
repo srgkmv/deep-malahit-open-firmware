@@ -239,6 +239,18 @@ and each is recorded here so the divergence is never a surprise:
     with its two disk calls renamed (`MEMFRAM_RENAME`), as `encoder.c`'s
     second copy is below: not a modification.
 
+- Step 75, 28/11/2026 (the bootloader): `User/cargador.h` - `CARGA_APP_BASE`,
+  `CARGA_BORRA_HASTA` and `CARGA_CAB_OFF` under `#ifndef`; `User/cargador.c`
+  - its sector table and the two asserts tied to it under `#ifdef
+  CARGA_SECTORES` (a port's own list by -D), and the initial-stack test as
+  `CARGA_PILA_VALE(sp)` under `#ifndef`, upstream's expression by default.
+  The port's values are in `bringup/src/carga_mapa.h`. **The DEEPSDR's
+  bootloaders (customboot, customboot_470) identical to the byte**, built
+  with and without the edit. Compiled in place: `User/cargador.c` and
+  `User/cabecera_app.c` in the application; `User/cargador.c`,
+  `User/spi_flash.c` and `User/idioma.c` in the bootloader
+  (`bringup/cargador/`, this port's own, with `src/actualiza.c`).
+
 - Step 66, 27/11/2026 (pictures to the disk): `User/bmp.c` compiled in
   place, unmodified; upstream main.c's saving (`gsv_*`, and the calls in
   `sstv_poll()`/`fax_poll()`) rewritten in `src/guarda.c` over it and

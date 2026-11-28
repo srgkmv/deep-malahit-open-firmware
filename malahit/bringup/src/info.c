@@ -25,6 +25,7 @@
 #include "zona_alta.h"      /* ../../User */
 #include "idioma.h"         /* ../../User */
 #include "demod_am.h"       /* ../../User - SAM's range (step 73) */
+#include "carga_mapa.h"     /* where the application starts (step 75) */
 
 /*
  * THE INFORMATION SCREEN - step 72, 28/11/2026. See info.h.
@@ -55,7 +56,7 @@
  *                         reset, boot, saves
  */
 
-#define INFO_PASO       74U         /* the port's step: what is in flash */
+#define INFO_PASO       75U         /* the port's step: what is in flash */
 #define INFO_TOQUES     5U          /* upstream's: taps on the version */
 
 enum {
@@ -146,8 +147,8 @@ static uint32_t imagen_fin(void)
  * bringup.bin, so the screen says which build is in. */
 static uint32_t imagen_crc(void)
 {
-    const uint8_t *p = (const uint8_t *)0x08000000UL;
-    uint32_t n = imagen_fin() - 0x08000000UL, c = 0xFFFFFFFFUL, i;
+    const uint8_t *p = (const uint8_t *)CARGA_APP_BASE;
+    uint32_t n = imagen_fin() - CARGA_APP_BASE, c = 0xFFFFFFFFUL, i;
     int k;
 
     if (s_crc_hecho) { return s_crc; }
@@ -209,8 +210,9 @@ static void valor(uint8_t id, char *l2, char *l3, size_t n)
         break;
     }
     case I_FLASH:
-        kb(l2, n, imagen_fin() - 0x08000000UL, 1024U * 1024U, tr("de", "of"));
-        (void)snprintf(l3, n, "%s", tr("banco 1", "bank 1"));
+        /* since step 75 behind the bootloader: sectors 1-7, 896 kB */
+        kb(l2, n, imagen_fin() - CARGA_APP_BASE, CARGA_BORRA_HASTA - CARGA_APP_BASE, tr("de", "of"));
+        (void)snprintf(l3, n, "%s", tr("tras el cargador", "after the loader"));
         break;
     case I_RAM:
         kb(l2, n, (uint32_t)&_ebss - 0x24000000UL + 8192U, 512U * 1024U, tr("de", "of"));

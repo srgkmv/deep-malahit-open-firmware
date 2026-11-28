@@ -1,5 +1,6 @@
 /*
- * The same image, linked to run from flash at 0x08000000.
+ * The same image, linked to run from flash - at 0x08020000 since step 75,
+ * behind the bootloader in sector 0 (src/carga_mapa.h).
  *
  * REWRITTEN 20/11/2026, before the first flash write, from
  * stm32h743_ram.ld - the script every test on the radio has actually
@@ -36,7 +37,9 @@ ENTRY(Reset_Handler)
 
 MEMORY
 {
-    FLASH   (rx)  : ORIGIN = 0x08000000, LENGTH = 1024K     /* bank 1 only */
+    /* Since step 75 sector 0 is the bootloader's (src/carga_mapa.h):
+     * the application is sectors 1-7, still bank 1 only. */
+    FLASH   (rx)  : ORIGIN = 0x08020000, LENGTH = 896K      /* bank 1, sectors 1-7 */
     AXISRAM (rwx) : ORIGIN = 0x24000000, LENGTH = 512K
     DTCM    (rw)  : ORIGIN = 0x20000000, LENGTH = 128K
     D2SRAM  (rw)  : ORIGIN = 0x30000000, LENGTH = 288K    /* SRAM1-3 */
@@ -60,6 +63,12 @@ SECTIONS
     {
         . = ALIGN(512);
         KEEP(*(.isr_vector))
+        /* The bootloader's header (step 75): upstream's 16 bytes
+         * (User/cabecera_app.c) at 0x400 - past the H743's 0x298-byte
+         * table - filled by tools/cabecera_port.py after the link. */
+        ASSERT(. <= 0x400, "the vector table runs into the image header");
+        . = 0x400;
+        KEEP(*(.cabecera))
         . = ALIGN(4);
     } >FLASH
 

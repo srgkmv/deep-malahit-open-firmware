@@ -7160,6 +7160,79 @@ static int dial_tune(int64_t dial_hz)
 }
 
 /*
+ * THE FIRMWARE FROM THE DISK - step 75, 28/11/2026. The bootloader in
+ * sector 0 (cargador/) copies an UPDATE.BIN from the disk over this
+ * application, as upstream's does at every start. Two things here:
+ *
+ * carga_informe(), at boot: what the bootloader did, from RTC BKP5
+ * (src/carga_mapa.h) - on the console always, and on the screen for three
+ * seconds when a file was involved: "updated, step N", or why the file
+ * was left alone. Read once and cleared.
+ *
+ * radio_actualiza(), from Settings > Device > Update (two taps): the
+ * settings saved, the notice on the glass - the bootloader keeps the
+ * backlight on, and the panel keeps what it shows across the reset - the
+ * mark for the bootloader in BKP4, and a reset. The file was checked
+ * already (src/actualiza.c), and the bootloader checks it again before it
+ * erases anything.
+ */
+#include "carga_mapa.h"
+#include "actualiza.h"
+
+static void carga_informe(void)
+{
+    uint32_t r, l = 0U, c = 0U, v = 0U;
+    char     t[40];
+
+    RCC->APB4ENR |= RCC_APB4ENR_RTCAPBEN;
+    (void)RCC->APB4ENR;
+    r = RTC->BKP5R;
+    (void)actualiza_instalada(&l, &c, &v);
+    if ((r & 0xFFFF0000UL) != CARGA_RES_MAGIA) {
+        console_printf("Loader    : no report (started without the bootloader?) - "
+                       "image step %u, %u bytes, CRC/MPEG-2 %08x\n", v, l, c);
+        return;
+    }
+    PWR->CR1 |= PWR_CR1_DBP;
+    RTC->BKP5R = 0U;
+    console_printf("Loader    : %s%s - image step %u, %u bytes, CRC/MPEG-2 %08x\n",
+                   cargador_porque_txt((carga_r_t)(r & 0xFFU)),
+                   (r & CARGA_RES_FICHERO) ? ((r & CARGA_RES_COPIADO) ? " (UPDATE.BIN written)"
+                                                                       : " (UPDATE.BIN left)") : "",
+                   v, l, c);
+    if (!(r & CARGA_RES_FICHERO)) { return; }
+    if (r & CARGA_RES_COPIADO) {
+        (void)snprintf(t, sizeof t, tr("Malahit, paso %u", "Malahit, step %u"), (unsigned)v);
+        ui_prompt(tr("FIRMWARE ACTUALIZADO", "FIRMWARE UPDATED"), t,
+                  tr("UPDATE.BIN borrado del disco", "UPDATE.BIN deleted from the disk"), 0);
+    } else {
+        ui_prompt(tr("UPDATE.BIN NO INSTALADO", "UPDATE.BIN NOT INSTALLED"),
+                  cargador_porque_txt((carga_r_t)(r & 0xFFU)),
+                  tr("la radio sigue con lo que tenia", "the radio keeps what it had"), 0);
+    }
+    board_delay_ms(3000U);
+}
+
+void radio_actualiza(uint32_t paso)
+{
+    char t[40];
+
+    if (usbdisco_activo()) { return; }          /* the PC has the disk */
+    radio_guarda_ajustes_ya();
+    (void)snprintf(t, sizeof t, tr("UPDATE.BIN, paso %u", "UPDATE.BIN, step %u"), (unsigned)paso);
+    ui_prompt(tr("ACTUALIZANDO", "UPDATING"), t,
+              tr("no apagues la radio: unos 20 s", "do not switch off: about 20 s"), 0);
+    console_printf("  update: UPDATE.BIN step %u - to the bootloader\n", paso);
+    console_flush();
+    RCC->APB4ENR |= RCC_APB4ENR_RTCAPBEN;
+    (void)RCC->APB4ENR;
+    PWR->CR1 |= PWR_CR1_DBP;
+    RTC->BKP4R = CARGA_MARCA_UPD;
+    __DSB();
+    NVIC_SystemReset();
+}
+
+/*
  * THE BIG KNOB'S LONG PRESS - step 74, 28/11/2026. Upstream's "sacame de
  * aqui" (its tune_encoder_poll(), the long_press branch, and
  * modo_panel_entero()): one gesture that always gets back to "turning
@@ -10013,6 +10086,9 @@ int main(void)
      * and so does this - here, with the language and the theme set and
      * before the first paint, which then covers the prompt. Then what
      * the high zone holds is opened. */
+    /* What the bootloader did (step 75): a file written or refused is
+     * said on the glass first. */
+    carga_informe();
     (void)bd_al_arrancar(bd_cartel);
     bd_abre();
     /* And the map (step 64): a .map on the disk the same way, then the one

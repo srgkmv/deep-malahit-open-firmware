@@ -125,6 +125,12 @@ static uint32_t le32(const uint8_t *p)
  * comprueba ahora que el tope y esta tabla se corresponden: un comentario
  * no sujeta nada, un banco si.
  */
+#ifdef CARGA_SECTORES
+/* Malahit port: its sectors as a comma list by -D (malahit/bringup). The
+ * two asserts below tie upstream's own table to its map; the port ties
+ * its list to its own in the file that defines it. */
+static const uint32_t k_sectores[] = { CARGA_SECTORES };
+#else
 static const uint32_t k_sectores[] = {
     /* 17/10/2026: entra el S2. Al bajar el cargador a 32 kB la aplicacion
      * empieza un sector antes, asi que la tabla tambien. Lo caza el
@@ -169,6 +175,7 @@ _Static_assert(CARGA_BORRA_HASTA == 0x08100000UL,
 _Static_assert(CARGA_BORRA_HASTA == 0x08080000UL,
                "la tabla llega al S7 (acaba en 0x08080000) y el tope dice otra cosa");
 #endif
+#endif /* CARGA_SECTORES */
 #define N_SECTORES  (sizeof k_sectores / sizeof k_sectores[0])
 
 #define SECTOR_BYTES   512U
@@ -484,7 +491,11 @@ uint8_t cargador_imagen_vale(const carga_fmc_t *fmc, carga_r_t *porque)
 
     fmc->lee(CARGA_APP_BASE, v, 4U);
     sp = le32(v);
-    if (((sp >> 17) & 0x0FFFU) != 0x800U) {
+    /* Malahit port: its stack is in AXI SRAM, not the GD32's TCM. */
+#ifndef CARGA_PILA_VALE
+#define CARGA_PILA_VALE(sp) ((((sp) >> 17) & 0x0FFFU) == 0x800U)
+#endif
+    if (!CARGA_PILA_VALE(sp)) {
         *porque = CARGA_SIN_APP;
         return 0U;
     }

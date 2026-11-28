@@ -85,6 +85,7 @@ SECTIONS
         . = ALIGN(4);
         *(.rodata)
         *(.rodata*)
+        KEEP(*(.cabecera))      /* step 75: the flash image's header; unused here */
         . = ALIGN(4);
     } >AXISRAM
 

@@ -79,6 +79,56 @@ Other useful commands, all taking `ADAPTER=ft2232d`:
 
 ---
 
+## THE BOOTLOADER - since 28/11/2026 (step 75). READ BEFORE WRITING FLASH
+
+Bank 1 is now two images (`bringup/src/carga_mapa.h`):
+
+| where | what | built by | written with |
+|---|---|---|---|
+| 0x08000000, sector 0 | the bootloader, ~11 kB | `make cargador` -> `build_cargador/cargador.bin` | `swd.sh flashboot` |
+| 0x08020000, sectors 1-7 | the application, up to 896 kB, its header at +0x400 | `make flash` -> `build_flash/bringup.bin` (header filled by `tools/cabecera_port.py`) | `swd.sh flashsrst`, `dfu-util -s 0x08020000`, or UPDATE.BIN |
+
+    ADAPTER=ft2232d ../tools/swd.sh flashsrst build_flash/bringup.bin      # the application
+    ADAPTER=ft2232d ../tools/swd.sh flashboot build_cargador/cargador.bin  # the bootloader
+    ADAPTER=ft2232d ../tools/swd.sh flashtodo build_cargador/cargador.bin build_flash/bringup.bin
+    dfu-util -a 0 -s 0x08020000:leave -D build_flash/bringup.bin            # over ROM DFU
+
+**Never write the application at 0x08000000 any more** - every older
+command in this file says that address. It would put an image linked for
+0x08020000 over the bootloader: no boot, no DFU gesture; the way back is
+`flashtodo` over SWD.
+
+**What the bootloader does at every start** (`cargador/cargador_main.c`):
+the power button and the DFU gesture (`src/boot.c`, as before - the
+application then gets "ENC1" in RTC BKP4 so it does not go back to sleep);
+UPDATE.BIN on the disk checked whole BEFORE anything is erased
+(`src/actualiza.c`: stack, header, length, CRC-32/MPEG-2); a good one
+copied (upstream's `User/cargador.c`), verified, deleted - 15 s; a bad
+one left alone; the application's CRC on the CRC unit (98 ms with the
+disk's directory read); no good application and no good file -> ROM DFU
+by itself. Its console lines start `cargador:`; the application says
+what it did in its `Loader    :` line and, when a file was involved, on
+the screen for 3 s.
+
+**From the radio**: copy UPDATE.BIN (= `build_flash/bringup.bin`) onto
+the USB disk, switch the disk off, Settings > Device > Update shows its
+step; two taps install it. Or switch the radio off and on - upstream's
+way.
+
+**A power-on without the owner's hand**, for benches (the radio may be
+asleep): connect under reset, write the "ENC1" mark into BKP4 (RTC clock
+and DBP first), let go:
+
+    ADAPTER=ft2232d ../tools/swd.sh -c "reset_config srst_only srst_push_pull connect_assert_srst" \
+        -c init -c "reset halt" -c "mmw 0x580244F4 0x10000 0" -c "mmw 0x58024800 0x100 0" \
+        -c "mww 0x58004060 0x31434E45" -c "reset run" -c exit
+
+Benched 28/11/2026: an update from the settings and one at power-on; a
+damaged file refused with the application intact; a reset in the middle
+of the erase and one in the middle of the writing, both finished by the
+next start from the file still on the disk; no application -> DFU ->
+dfu-util at 0x08020000 -> the radio on by itself.
+
 ## The radio has to be ON
 
 Not in DFU, not asleep — switched on with its own button, factory
@@ -749,7 +799,7 @@ throughout. Every link was checked on the radio:
 
     cd malahit/bringup && make flash        # builds build_flash/, writes nothing
     # radio: hold BOTH encoder buttons, press power -> 0483:df11
-    dfu-util -a 0 -s 0x08000000:leave -D build_flash/bringup.bin
+    dfu-util -a 0 -s 0x08020000:leave -D build_flash/bringup.bin   # 0x08000000 before step 75
 
 After `:leave` the image starts with the power button not held, so it
 switches itself off; that is correct. Switch on with a short press.
@@ -803,6 +853,7 @@ and flash can be written:
     cd malahit/bringup && make flash
     ADAPTER=ft2232d ../tools/swd.sh flashsrst build_flash/bringup.bin
 
+(Since step 75 flashsrst writes at 0x08020000 - "THE BOOTLOADER" above.)
 Bank 1 from 0x08000000, the sectors the image covers - bank 2 is never
 erased. 268 kB in 8 s, then verified. The core is let go and the firmware,
 started without the power button held, switches itself off at once, as
@@ -813,7 +864,7 @@ writing the image that was already there (`3274486`) and verifying it.
 The read-only check that the connection is there, any time:
 
     ADAPTER=ft2232d ../tools/swd.sh -c "reset_config srst_only srst_push_pull connect_assert_srst" \
-        -c init -c "reset halt" -c "verify_image build_flash/bringup.bin 0x08000000 bin" -c exit
+        -c init -c "reset halt" -c "verify_image build_flash/bringup.bin 0x08020000 bin" -c exit
 
 After the SWD write the power button started the radio as always (the
 console says "last reset: NRST pin"), HELL from the FRAM, screen and audio

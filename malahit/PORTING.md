@@ -2904,6 +2904,46 @@ Each step should end with something visible on the radio.
    map -> USB, and FT8 entered again came back without the map; AIS ->
    NFM; a second press in NFM "nothing to undo".
    This flash also carries step 73's renamed console lines.
+75. **Firmware from the USB disk: the bootloader.** *28/11/2026, from
+   flash, asked by the owner ("as upstream")*. Upstream's arrangement -
+   its own bootloader at the bottom of the flash copying an UPDATE.BIN
+   from the disk over the application (`User/cargador.c`, `boot/`) - on
+   the H743's 128 kB sectors (`src/carga_mapa.h`): the bootloader in
+   sector 0, `cargador/` (~11 kB, its own link, `make cargador`), the
+   application from 0x08020000 (sectors 1-7, 896 kB), with upstream's
+   16-byte header (magic, length, CRC-32/MPEG-2, the step) at +0x400 -
+   past the H743's 0x298-byte vector table - filled after the link by
+   `tools/cabecera_port.py`. Upstream's copy, erase-what-it-covers,
+   delete and final check are its `cargador.c` compiled in place (its map
+   under `#ifndef`, PROCEDENCIA.md), on a carga_fmc_t of this chip (256-bit
+   words, erase and program run from RAM). **Three things differ, each
+   for this board**: (1) the FILE is checked whole before anything is
+   erased (`src/actualiza.c`: upstream's rules on the disk's bytes) - here
+   the USB disk is the application's, so a file that wiped a working
+   application would leave nothing to replace it with but DFU; (2) the
+   power button and the DFU gesture run in the bootloader first
+   (`src/boot.c`, unchanged but for the marks), and the application gets
+   "ENC1" in RTC BKP4 so it stays on, and the bootloader's verdict in
+   BKP5, said on the console and, if a file was involved, on the screen;
+   (3) with no good application and no good file it goes to ROM DFU by
+   itself, and a fault in it (a half-programmed flash word is a double
+   ECC error) resets into a start that does not read the application.
+   The check at every start runs on the CRC unit: 98 ms with the disk's
+   directory read (upstream's nibble table took 505). Settings > Device >
+   **Update** shows what is on the disk ("step 76", "damaged", "no
+   UPDATE.BIN") and installs it on two taps; a power-on installs it too,
+   upstream's way. `swd.sh` writes the application at 0x08020000
+   (`flashsrst`), the bootloader with `flashboot`, both with
+   `flashtodo`; DFU at 0x08020000. **On the radio**: the owner's power-on;
+   a step-76 image installed from the settings (15.3 s, file deleted,
+   the Information screen "step 76, CRC 0E165AD1" = the build's) and the
+   step-75 one at a power-on (14.4 s); a damaged file refused with the
+   application intact; NRST in the middle of the erase and in the
+   middle of the writing, both finished by the next start; a damaged
+   application and no file -> DFU -> dfu-util at 0x08020000 -> the radio
+   on by itself. The owner watched one update from the settings: the
+   "UPDATING" notice the whole 14 s, then "FIRMWARE UPDATED". The owner
+   also tried step 74's long press by hand.
    Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.

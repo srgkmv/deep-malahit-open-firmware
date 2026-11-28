@@ -29,6 +29,7 @@
 #include "backlight.h"     /* ../../User - upstream's API, src/backlight.c */
 #include "estereo.h"      /* src/ - FM stereo: Auto / Mono */
 #include "usbdisco.h"     /* src/ - the USB disk, Device page (step 60) */
+#include "actualiza.h"    /* src/ - UPDATE.BIN, Device page (step 75) */
 #include "rotulos.h"      /* src/ - the stations on the spectrum (step 61) */
 #include "guarda.h"       /* src/ - SSTV/WEFAX save settings (step 66) */
 #include "ft8_modo.h"     /* ../../User - the eight full-panel modes, which */
@@ -364,7 +365,7 @@ typedef enum {
     AJ_TEMA, AJ_PALETA, AJ_ESTILO, AJ_VOL,
     AJ_SUAV, AJ_PUENTE, AJ_TRAZA,
     AJ_IDIOMA, AJ_BRILLO, AJ_ESTEREO,
-    AJ_HORA, AJ_QTH, AJ_USB, AJ_BD, AJ_INFO, AJ_CAL_PPM
+    AJ_HORA, AJ_QTH, AJ_USB, AJ_BD, AJ_INFO, AJ_CAL_PPM, AJ_ACTUALIZA
 } aj_id_t;
 
 /*
@@ -413,6 +414,10 @@ static const struct { texto_t nombre; uint8_t pag; uint8_t id; } k_aj[] = {
      * bootloader; here a tap switches it on and off (usbdisco.h). Not
      * kept in the FRAM: every power-on starts with it off. */
     { T("Disco USB", "USB disk"),      AJ_PAG_EQUIPO,   AJ_USB    },
+    /* this port's own (step 75): upstream's bootloader takes UPDATE.BIN at
+     * every start, its disk being the bootloader's; here the disk is the
+     * application's, so it is checked and offered here, after the disk */
+    { T("Actualizar", "Update"),       AJ_PAG_EQUIPO,   AJ_ACTUALIZA },
     /* upstream's, before Información (step 73, main.c radio_cal_ppm()) */
     { T("Calibrar PPM", "PPM calib."), AJ_PAG_EQUIPO,   AJ_CAL_PPM },
     /* upstream's, last on its page (step 72, src/info.c) */
@@ -469,6 +474,59 @@ static uint8_t s_aj_of_cel[UIC_CELLS];
 static uint8_t s_tema;                   /* index into k_sim_temas[]; 0 at boot */
 
 static char s_aj_buf[16];
+
+/*
+ * UPDATE.BIN (step 75, src/actualiza.h): looked at once - it reads the
+ * whole file off the disk, ~0.4 s - and again after the PC has had the
+ * disk (menu_actualiza_olvida(), from usbdisco_cierra()) or on a tap
+ * while it is not one to install. Two taps install it, the first arming,
+ * as the Information screen's DFU and Format.
+ */
+static actualiza_t s_upd;
+static uint8_t     s_upd_visto;
+static uint8_t     s_upd_arma;
+static char        s_upd_txt[24];
+
+void menu_actualiza_olvida(void)
+{
+    s_upd_visto = 0U;
+    s_upd_arma  = 0U;
+}
+
+static const actualiza_t *upd_mira(void)
+{
+    if (!s_upd_visto && !usbdisco_activo()) {
+        actualiza_examina(&s_upd);
+        s_upd_visto = 1U;
+        if (s_upd.tam != 0U) {
+            console_printf("  UPDATE.BIN: %u bytes, step %u, CRC/MPEG-2 %08x - %s\n",
+                           s_upd.tam, s_upd.version, s_upd.crc,
+                           cargador_porque_txt(s_upd.r));
+        }
+    }
+    return &s_upd;
+}
+
+static const char *upd_valor(void)
+{
+    const actualiza_t *u;
+
+    if (usbdisco_activo()) { return tr("disco en el PC", "disk on the PC"); }
+    u = upd_mira();
+    if (u->tam == 0U) { return tr("sin UPDATE.BIN", "no UPDATE.BIN"); }
+    switch (u->r) {
+    case CARGA_ARRANCA:
+        if (s_upd_arma) { return tr("otra vez: instala", "again: installs"); }
+        (void)snprintf(s_upd_txt, sizeof s_upd_txt, tr("paso %u", "step %u"), (unsigned)u->version);
+        return s_upd_txt;
+    case CARGA_FICHERO_GRANDE:  return tr("no cabe", "too big");
+    case CARGA_FICHERO_ROTO:    return tr("cadena rota", "broken chain");
+    case CARGA_NO_HAY_VOLUMEN:  return tr("sin disco", "no disk");
+    case CARGA_SIN_APP:
+    case CARGA_SIN_CABECERA:    return tr("no es firmware", "not firmware");
+    default:                    return tr("dañado", "damaged");
+    }
+}
 
 /* "-10 dB", "48": a signed number and an optional unit. */
 static const char *num_txt(char *o, int32_t v, const char *unit)
@@ -532,6 +590,8 @@ static const char *aj_valor(uint8_t id)
         /* upstream's: the reading to know when to tap, and for 6 s the
          * last tap's outcome */
         return radio_cal_ppm_txt();
+    case AJ_ACTUALIZA:
+        return upd_valor();
     case AJ_USB:
         return !usbdisco_activo() ? tr("Apagado", "Off")
              : usbdisco_con_pc()  ? tr("Con el PC", "PC")
@@ -676,6 +736,7 @@ void menu_refresh_det(void)
 
 static void aj_toca(uint8_t id)
 {
+    if (id != AJ_ACTUALIZA) { s_upd_arma = 0U; }
     switch (id) {
     case AJ_HORA:
         /* An action, not a value: upstream's opens its screen. */
@@ -702,6 +763,17 @@ static void aj_toca(uint8_t id)
          * value says what it did. The FRAM keeps the result. */
         radio_cal_ppm();
         break;
+    case AJ_ACTUALIZA: {
+        const actualiza_t *u;
+
+        if (usbdisco_activo()) { break; }
+        if (!s_upd_arma) { s_upd_visto = 0U; }  /* the first tap looks again */
+        u = upd_mira();
+        if (u->tam == 0U || u->r != CARGA_ARRANCA) { s_upd_arma = 0U; break; }
+        if (!s_upd_arma) { s_upd_arma = 1U; break; }
+        radio_actualiza(u->version);            /* does not come back */
+        break;
+    }
     case AJ_USB:
         /* Off: detaches - the PC should have ejected it first. */
         if (usbdisco_activo()) { usbdisco_cierra(); } else { usbdisco_abre(); }
@@ -1873,6 +1945,7 @@ static void suelta_hora(void)
 
 void menu_close(void)
 {
+    s_upd_arma = 0U;
     if (s_open == MENU_NONE) { return; }
     suelta_hora();
     s_open    = MENU_NONE;

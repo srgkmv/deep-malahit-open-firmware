@@ -4,7 +4,35 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
-## START HERE — 28/11/2026, ~21:25: step 74 (the knob's long press) IN FLASH, committed and pushed
+## START HERE — 28/11/2026, ~23:30: step 75 (the bootloader, firmware from the disk) IN FLASH, committed and pushed
+
+Step 74 pushed (8ac6b76). Step 75 - `PORTING.md` 75, and **`WORKING.md`
+"THE BOOTLOADER" before writing flash**: sector 0 is a bootloader now
+(`cargador/`, `make cargador`, 11 384 bytes, CRC-32 B3D7CA85), the
+application starts at 0x08020000 (601 424 bytes, CRC-32 B982F4BF, header
+step 75), both the working tree's, both in flash and verified.
+
+**Every flash command changed**: `flashsrst` writes at 0x08020000,
+`flashboot` the bootloader, `flashtodo` both; dfu-util at 0x08020000.
+Writing the application at 0x08000000 kills the boot (way back:
+flashtodo over SWD).
+
+**The owner, 28/11/2026**: bank 2 may be used - it is backed up (what is
+there: two encrypted 1 kB-page stores, ~5 kB of real content, a 32-byte
+word in sector 15; the factory firmware's, unidentified). Not used by
+this step. Option bytes: not discussed - ask first.
+
+**The radio's state**: USB 7878.1 kHz (the owner's own long-press test
+left it there), the disk without UPDATE.BIN. **Seen by the owner**, one
+update from the settings (the step-75 image over itself, 14.4 s):
+"UPDATING" on the glass the whole time - the panel keeps it across the
+reset and the bootloader keeps the backlight on - then "FIRMWARE UPDATED"
+for 3 s.
+
+**Next, the owner's order**: 5 spectrum/screen and the rest, 6 USB CAT;
+then the outdoor antenna (and Calibrar PPM's real run).
+
+## 28/11/2026, ~21:25: step 74 (the knob's long press) IN FLASH, committed and pushed
 
 Step 73 committed and pushed (13d521d). Step 74 - `PORTING.md` 74:
 upstream's long press of the big knob, `knob_largo()` in main.c - a
@@ -101,7 +129,7 @@ audio load, stack, saves, at boot, resets, I/Q quadrature, zone-7 mult,
 I/Q mirror, harmonics, stick USB, voltage calibration, SAM range, band
 clashes). The port does format/erase/BD only over SWD.
 
-**Firmware update from the USB disk** - upstream's bootloader takes an
+**Firmware update from the USB disk** (done, step 75) - upstream's bootloader takes an
 update.bin from the disk (User/cargador.c, boot/). Here: SWD or ROM DFU.
 For a closed radio this matters.
 

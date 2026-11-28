@@ -283,10 +283,15 @@ __attribute__((noinline)) void usbdisco_cierra(void)
 
     /* The PC may have changed anything on the volume. */
     spi_flash_geo_olvida();
+    menu_actualiza_olvida();            /* UPDATE.BIN looked at again (step 75) */
 
     console_printf("usb: disk off - %u interrupts, %u reads, %u writes, "
                    "%u failed\n", s_isr, g_msc_lee, g_msc_escribe,
                    g_msc_fallo);
+    if (spi_flash_fichero_hay("UPDATE  ", "BIN")) {
+        console_printf("usb: UPDATE.BIN is on the disk - Settings > Device > "
+                       "Update, or the next power-on installs it (step 75)\n");
+    }
     if (spi_flash_fichero_hay("BD      ", "BIN")) {
         console_printf("usb: BD.BIN is on the disk - restart the radio to "
                        "load it (src/bd.c)\n");

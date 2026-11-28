@@ -1,6 +1,7 @@
 #include "boot.h"
 #include "stm32h7xx.h"
 #include "clock.h"          /* clock_sysclk_hz, for boot_power_park() */
+#include "carga_mapa.h"     /* the bootloader's marks in BKP4 (step 75) */
 
 /*
  * ROM DFU ON THE ENCODER BUTTONS - THE FACTORY FIRMWARE'S OWN RECIPE.
@@ -399,12 +400,19 @@ void boot_power_check(void)
         return;     /* a RAM image over SWD: somebody is at the bench */
     }
 
-    /* Back from a DFU session (step 72, boot_dfu_salta()): on, once. */
+    /* Back from a DFU session (step 72, boot_dfu_salta()): on, once. And
+     * since step 75 the bootloader's marks (src/carga_mapa.h): "switched
+     * on" for the application, on once like DFU's; "install UPDATE.BIN"
+     * from the application and "a fault last time" from the bootloader
+     * itself, left in place for the bootloader to read - on as well. */
     RCC->APB4ENR |= RCC_APB4ENR_RTCAPBEN;
     (void)RCC->APB4ENR;
-    if (RTC->BKP4R == BOOT_DFU_MARCA) {
+    if (RTC->BKP4R == BOOT_DFU_MARCA || RTC->BKP4R == CARGA_MARCA_ON) {
         PWR->CR1 |= PWR_CR1_DBP;
         RTC->BKP4R = 0U;
+        return;
+    }
+    if (RTC->BKP4R == CARGA_MARCA_UPD || RTC->BKP4R == CARGA_MARCA_FALLO) {
         return;
     }
 

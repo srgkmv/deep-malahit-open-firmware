@@ -636,6 +636,15 @@ UPSTREAM_SOURCES += $(UPSTREAM_DIR)/ui_qth.c
 #              FRAM, CS PB0), put in place of upstream's bit-banged one
 #              by its #ifndef SPI_FLASH_TRANSPORTE (step 60)
 UPSTREAM_SOURCES += $(UPSTREAM_DIR)/spi_flash.c
+# cargador.c      upstream's bootloader logic (step 75): in the application
+#                 for its CRC and its texts (src/actualiza.c, src/info.c);
+#                 the bootloader itself is `make cargador`, below. Its map
+#                 by #ifndef from src/carga_mapa.h.
+# cabecera_app.c  the image's 16-byte header, put at 0x400 by the flash
+#                 link and filled by tools/cabecera_port.py
+UPSTREAM_SOURCES += $(UPSTREAM_DIR)/cargador.c
+UPSTREAM_SOURCES += $(UPSTREAM_DIR)/cabecera_app.c
+$(BUILD_DIR)/up_cargador.o: CFLAGS_EXTRA_UPSTREAM += -include carga_mapa.h
 $(BUILD_DIR)/up_spi_flash.o: CFLAGS_EXTRA_UPSTREAM += '-DSPI_FLASH_TRANSPORTE="spi_nor_up.h"'
 # With the bus replaced the file needs nothing of the GD32's header, and
 # compat/gd32f4xx.h would bring stm32h7xx.h - whose FLASH_SECTOR_SIZE is
@@ -1017,8 +1026,12 @@ $(BUILD_DIR)/$(TARGET).elf: $(OBJECTS) $(LDSCRIPT)
 	$(LD) $(OBJECTS) $(LDFLAGS) $(LDLIBS) -o $@
 	$(SIZE) $@
 
+# SELLO=1 (the flash build): the header at 0x400 filled in - length,
+# CRC-32/MPEG-2, the step - BEFORE the CRC below is printed, which is the
+# one the Information screen computes over the image in flash (step 75).
 $(BUILD_DIR)/%.bin: $(BUILD_DIR)/%.elf
 	$(OBJCOPY) -O binary -S $< $@
+	$(if $(SELLO),@python3 ../tools/cabecera_port.py $@ $(INFO_PASO))
 	@python3 -c "import sys,zlib; d=open(sys.argv[1],'rb').read(); print('  image %u bytes, CRC-32 %08X - the Information screen says the same' % (len(d), zlib.crc32(d)))" $@
 
 $(BUILD_DIR)/%.hex: $(BUILD_DIR)/%.elf
@@ -1041,11 +1054,67 @@ ram: all
 # with both encoder buttons held, then the dfu-util line this prints. It
 # erases only the sectors the image covers; bank 2, this unit's own data,
 # is never touched.
+#
+# SINCE STEP 75 THE APPLICATION STARTS AT 0x08020000: sector 0 is the
+# bootloader's (`make cargador`, src/carga_mapa.h). The image is also the
+# UPDATE.BIN for the disk, as it is.
 flash:
-	$(MAKE) LDSCRIPT=stm32h743_flash.ld BUILD_DIR=build_flash all
+	$(MAKE) LDSCRIPT=stm32h743_flash.ld BUILD_DIR=build_flash SELLO=1 all
 	@echo
-	@echo "  flash image: build_flash/$(TARGET).bin - write it over ROM DFU with"
-	@echo "    dfu-util -a 0 -s 0x08000000:leave -D build_flash/$(TARGET).bin"
+	@echo "  flash image: build_flash/$(TARGET).bin - the application, at 0x08020000:"
+	@echo "    as UPDATE.BIN on the radio's disk, or over ROM DFU with"
+	@echo "    dfu-util -a 0 -s 0x08020000:leave -D build_flash/$(TARGET).bin"
+
+# The step, for the header: src/info.c's INFO_PASO.
+INFO_PASO = $(shell sed -n 's/^\#define INFO_PASO *\([0-9]*\)U.*/\1/p' src/info.c)
+
+#
+# THE BOOTLOADER - step 75, 28/11/2026: cargador/, sector 0, 128 kB.
+# Its own objects in build_cargador/, from the application's sources it
+# shares (the power button and DFU gesture, the FRAM bus, the NOR, the
+# UPDATE.BIN check) and upstream's spi_flash.c, cargador.c and idioma.c,
+# compiled the way the application compiles them; and its own link
+# (cargador/cargador.ld). Written once, at 0x08000000 - over SWD:
+#   tools/swd.sh flashboot bringup/build_cargador/cargador.bin
+#
+CARGA_DIR    = build_cargador
+CARGA_OBJS   = $(CARGA_DIR)/cargador_main.o $(CARGA_DIR)/boot.o $(CARGA_DIR)/fram.o \
+               $(CARGA_DIR)/spi_nor.o $(CARGA_DIR)/actualiza.o \
+               $(CARGA_DIR)/up_spi_flash.o $(CARGA_DIR)/up_cargador.o \
+               $(CARGA_DIR)/up_idioma.o $(CARGA_DIR)/startup_stm32h743.o
+CARGA_CFLAGS = $(MCUFLAGS) $(DEFS) $(INCLUDES) -Os -g3 \
+               -Wall -Wextra -Wshadow -Wundef -ffunction-sections -fdata-sections \
+               -fno-common -std=c11 -MMD -MP -include carga_mapa.h
+CARGA_RULES  = reglas.mk GNUmakefile
+
+.PHONY: cargador
+cargador: $(CARGA_DIR)/cargador.bin
+
+$(CARGA_DIR):
+	mkdir -p $@
+
+$(CARGA_DIR)/cargador_main.o: cargador/cargador_main.c $(CARGA_RULES) | $(CARGA_DIR)
+	$(CC) -c $(CARGA_CFLAGS) $< -o $@
+$(CARGA_DIR)/%.o: src/%.c $(CARGA_RULES) | $(CARGA_DIR)
+	$(CC) -c $(CARGA_CFLAGS) $< -o $@
+$(CARGA_DIR)/up_spi_flash.o: $(UPSTREAM_DIR)/spi_flash.c $(CARGA_RULES) | $(CARGA_DIR)
+	$(CC) -c $(CARGA_CFLAGS) '-DSPI_FLASH_TRANSPORTE="spi_nor_up.h"' -DGD32F4XX_H $< -o $@
+$(CARGA_DIR)/up_%.o: $(UPSTREAM_DIR)/%.c $(CARGA_RULES) | $(CARGA_DIR)
+	$(CC) -c $(CARGA_CFLAGS) $< -o $@
+$(CARGA_DIR)/%.o: %.S $(CARGA_RULES) | $(CARGA_DIR)
+	$(AS) -c $(ASFLAGS) $< -o $@
+
+$(CARGA_DIR)/cargador.elf: $(CARGA_OBJS) cargador/cargador.ld
+	$(LD) $(CARGA_OBJS) $(MCUFLAGS) -Tcargador/cargador.ld \
+	      -Wl,-Map=$(CARGA_DIR)/cargador.map,--cref -Wl,--gc-sections \
+	      -nostdlib -nostartfiles -Wl,--print-memory-usage \
+	      -Wl,--no-warn-rwx-segments -lm -o $@
+	$(SIZE) $@
+$(CARGA_DIR)/cargador.bin: $(CARGA_DIR)/cargador.elf
+	$(OBJCOPY) -O binary -S $< $@
+	@python3 -c "import sys,zlib; d=open(sys.argv[1],'rb').read(); print('  bootloader %u bytes, CRC-32 %08X' % (len(d), zlib.crc32(d)))" $@
+
+-include $(wildcard $(CARGA_DIR)/*.d)
 
 size: $(BUILD_DIR)/$(TARGET).elf
 	$(SIZE) -A $<

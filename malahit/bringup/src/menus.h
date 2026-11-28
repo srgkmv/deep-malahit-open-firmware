@@ -125,6 +125,12 @@ void        radio_cal_ppm(void);
 const char *radio_cal_ppm_txt(void);
 int         radio_fref(uint32_t hz);
 
+/* UPDATE.BIN (step 75): to the bootloader - the notice, the mark, a
+ * reset; does not come back. And the settings cell's look at the disk
+ * forgotten, when the PC may have changed it (usbdisco_cierra()). */
+void        radio_actualiza(uint32_t paso);     /* returns only if the PC has the disk */
+void        menu_actualiza_olvida(void);
+
 /*
  * What the dial can reach: 100 kHz to upstream's own top, 180 MHz - the
  * MSi001's AM path below 60 MHz, its VHF path to 120 behind the VHF1

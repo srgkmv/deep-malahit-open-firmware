@@ -19,8 +19,12 @@
 #                                   "reset halt", which does not halt here
 #                                   (WORKING.md, "The way back"). Flash is
 #                                   written over ROM DFU - see "make flash".
-#   ./swd.sh flashsrst image.bin    write a flash image (make flash's
-#                                   build_flash/bringup.bin) to bank 1 over
+#   ./swd.sh flashsrst image.bin    write the application (make flash's
+#                                   build_flash/bringup.bin) - at 0x08020000
+#                                   since step 75, behind the bootloader;
+#                                   flashboot cargador.bin writes that one at
+#                                   0x08000000, flashtodo <cargador> <app>
+#                                   both - to bank 1 over
 #                                   SWD, CONNECTING UNDER RESET, verify it,
 #                                   and release the core. FT2232D only (it
 #                                   drives NRST), and only since the owner's
@@ -73,15 +77,32 @@ case "${1-}" in
     clean)
         run -c "init" -c "core_clean" -c "exit"
         ;;
-    flashsrst)
-        BIN="${2:?usage: swd.sh flashsrst <image.bin>}"
-        [ "${ADAPTER:-stlink}" = ft2232d ] || { echo "flashsrst needs ADAPTER=ft2232d (NRST)" >&2; exit 1; }
-        # Bank 1 from 0x08000000, the sectors the image covers and no more:
-        # bank 2 (0x08100000) holds this unit's own data and is never erased.
+    flashsrst|flashboot)
+        # flashsrst: THE APPLICATION, at 0x08020000 since step 75 (sector 0
+        # is the bootloader's - src/carga_mapa.h). flashboot: the
+        # bootloader, build_cargador/cargador.bin, at 0x08000000.
+        # The sectors the image covers and no more: bank 2 is not touched.
+        BIN="${2:?usage: swd.sh flashsrst <bringup.bin> | flashboot <cargador.bin>}"
+        [ "${ADAPTER:-stlink}" = ft2232d ] || { echo "$1 needs ADAPTER=ft2232d (NRST)" >&2; exit 1; }
+        if [ "$1" = flashboot ]; then AT=0x08000000; else AT=0x08020000; fi
         run -c "reset_config srst_only srst_push_pull connect_assert_srst" \
             -c "init" -c "reset halt" \
-            -c "flash write_image erase $BIN 0x08000000 bin" \
-            -c "verify_image $BIN 0x08000000 bin" \
+            -c "flash write_image erase $BIN $AT bin" \
+            -c "verify_image $BIN $AT bin" \
+            -c "reset run" -c "exit"
+        ;;
+    flashtodo)
+        # Both in one session (the first install, step 75): the application
+        # first, then the bootloader over the old image's sector 0.
+        LOADER="${2:?usage: swd.sh flashtodo <cargador.bin> <bringup.bin>}"
+        APP="${3:?usage: swd.sh flashtodo <cargador.bin> <bringup.bin>}"
+        [ "${ADAPTER:-stlink}" = ft2232d ] || { echo "flashtodo needs ADAPTER=ft2232d (NRST)" >&2; exit 1; }
+        run -c "reset_config srst_only srst_push_pull connect_assert_srst" \
+            -c "init" -c "reset halt" \
+            -c "flash write_image erase $APP 0x08020000 bin" \
+            -c "verify_image $APP 0x08020000 bin" \
+            -c "flash write_image erase $LOADER 0x08000000 bin" \
+            -c "verify_image $LOADER 0x08000000 bin" \
             -c "reset run" -c "exit"
         ;;
     flash)
