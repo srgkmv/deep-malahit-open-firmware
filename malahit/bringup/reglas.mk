@@ -921,7 +921,10 @@ $(BUILD_DIR)/%.o: %.c $(BUILD_RULES) | $(BUILD_DIR)
 #
 CFLAGS_FONTS = $(MALAHIT_FONTS)
 $(BUILD_DIR)/up_fonts_data.o: CFLAGS_FONTS =
-$(BUILD_DIR)/up_ui_top.o:     CFLAGS_FONTS = $(MALAHIT_FONTS_TOP)
+# ui_top.c also takes the strip's right edge as a variable (step 73:
+# SAM's PPM, compat/malahit_layout.h) - not a font, but its only per-file
+# flag, and the host render must not get it.
+$(BUILD_DIR)/up_ui_top.o:     CFLAGS_FONTS = $(MALAHIT_FONTS_TOP) -DMALAHIT_RDS_X2_VIVO
 $(BUILD_DIR)/up_ui_cfg.o:     CFLAGS_FONTS = $(MALAHIT_FONTS_MENU)
 $(BUILD_DIR)/up_ui_grid.o:    CFLAGS_FONTS = $(MALAHIT_FONTS_MENU)
 $(BUILD_DIR)/up_ui_det.o:     CFLAGS_FONTS = $(MALAHIT_FONTS_MENU)

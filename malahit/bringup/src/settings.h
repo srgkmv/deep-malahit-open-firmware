@@ -93,6 +93,11 @@ typedef struct {
                                0 = not stored */
     char     qth[6];        /* v4: the Maidenhead locator, ASCII, zeros past
                                its end; all zero = not stored (none) - step 57 */
+    uint32_t fref_hz;       /* v4 bytes 49-52: the tuner's REF as Calibrar PPM left it
+                               (msi001.h); 0 = not stored (nominal) - step 73 */
+    uint8_t  sam_margen;    /* v4 byte 53: SAM's lock range, upstream's
+                               k_sam_margen_hz[] index + 1; 0 = not stored
+                               (its default, 250 Hz) - step 73 */
 } settings_t;
 
 #define SET_AJ_NB_MASK      0x03U   /* blanker level 0-3 */

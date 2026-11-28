@@ -2842,6 +2842,48 @@ Each step should end with something visible on the radio.
    came back on by itself (the first try, before the mark, went to
    standby); Load data "no BD.BIN"; map and erase armed and disarmed
    (not run: the owner's catalogue map and station database live there).
+73. **Calibrar PPM.** *28/11/2026, from flash, asked by the owner* (the
+   second of the review's list). Upstream's frequency calibration from a
+   SAM lock (its main.c: `sam_current_ppm_error()`, `ppm_texto()`,
+   `menu_tile_cal_ppm_callback()`, the AJ_CAL_PPM row, the header's
+   reading, INFO_XSAMMARG), on this board's reference: **the MSi001's
+   own 22 MHz oscillator** (REF; the owner, 28/11/2026: on this board it
+   is not X1, the MCU's, as the schematic draws it - BOARD.md section 2)
+   - upstream's MS5351 crystal becomes `msi001_set_fref_hz()`
+   (msi001.h). **Both the synthesiser and the AM path's first IF follow
+   it**: the tuner's second mixer takes FIF1 down with 6 x REF, whatever
+   REF really is, so the plan asks for FLO = f + 6 x (the believed REF);
+   corrected in the synthesiser alone, the AM bands would land 132 MHz x
+   the error away (1.32 kHz at 10 ppm) on every frequency alike. The row (Settings > Device, before Information)
+   shows the reading as it moves - "in SAM", "searching", "+1,2" - and,
+   for 6 s after a tap, what the tap did; upstream's gates in its order
+   (SAM, a lock - "widen range" when the range is narrow -, under 50
+   ppm); the correction worked out in hertz and taken off the integer
+   (upstream's float of 26 MHz sits on a 2 Hz grid); the dial tuned again
+   at once; the FRAM keeps REF (v4 bytes 49-52) and **SAM's range** (byte
+   53), which is upstream's row on the Information screen's measures
+   page ("SAM range": a tap steps 100/250/500/4000 Hz; the second line
+   says in SAM / searching / out: higher|lower / the carrier in Hz). The
+   header's "+1,4 PPM", in SAM only: this header has no row under MEM,
+   so the strip gives way to it - UI_TOP_RDS_X2 is a variable in the
+   firmware's ui_top.c (`-DMALAHIT_RDS_X2_VIVO`, compat/malahit_layout.h;
+   the host render keeps the constant), 340 in SAM, and the station
+   banner is laid out again on the change. `radio_fref <hz>` over SWD
+   sets REF directly. **On the radio, HackRF carrier through 40 dB**: the
+   HackRF steps its own frequency by several hertz from one -f to the
+   next, so the test moved REF only - +110 Hz (+5.000 ppm) with the
+   HackRF untouched shifted SAM's reading +4.95 ppm at 5, 10 and 25 MHz
+   (AM path), +4.96 at 100 MHz (VHF) and +4.94 at 125 MHz (B3) - the
+   rest is SAM's 1 s average and the HackRF warming (without FIF1
+   following REF the AM path would have moved +71 ppm at 10 MHz). The
+   row, tapped through ui_tap with REF put 10 ppm off: "+9,1", REF
+   22 000 220 -> 22 000 020, the residue -0.03 ppm (REF's 1 Hz is 0.045
+   ppm), saved;
+   with the carrier gone it said "widen range" and changed nothing. After
+   a power-off the console said `X1 : 22000020 Hz from the FRAM` (now
+   `Tuner REF :`) and SAM
+   was locked at once. Left at the nominal 22 MHz: the real calibration
+   wants a broadcast carrier on the outdoor antenna.
    Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.

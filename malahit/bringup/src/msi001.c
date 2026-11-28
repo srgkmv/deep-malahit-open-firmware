@@ -29,6 +29,16 @@
 static uint32_t  s_shadow[8];
 static msi_plan_t s_plan;
 static uint32_t  s_bpf;
+static uint32_t  s_fref = MSI_FREF1_HZ;     /* msi001.h: step 73 */
+
+int msi001_set_fref_hz(uint32_t hz)
+{
+    if (hz < MSI_FREF_MIN_HZ || hz > MSI_FREF_MAX_HZ) { return 0; }
+    s_fref = hz;
+    return 1;
+}
+
+uint32_t msi001_fref_hz(void) { return s_fref; }
 
 /* ------------------------------------------------------------------ */
 /* Band table                                                         */
@@ -120,8 +130,12 @@ void msi001_plan(uint32_t freq_hz, msi_band_t band, msi_plan_t *out)
      * it somewhere measurable is to tune deliberately beside it - which
      * is what main.c does.
      */
+    /* The believed crystal, both terms (msi001.h, step 73). */
+    const uint64_t fcomp = (uint64_t)MSI_FCOMP_MULT * s_fref;
+    const uint64_t fif1  = (uint64_t)MSI_FIF1_MULT * s_fref;
+
     uint64_t flo = (uint64_t)freq_hz;
-    if (b->up_convert) { flo += MSI_FIF1_HZ; }
+    if (b->up_convert) { flo += fif1; }
 
     out->flo_hz    = (uint32_t)flo;
     uint64_t fsynth = flo * b->lodiv;
@@ -133,12 +147,12 @@ void msi001_plan(uint32_t freq_hz, msi_band_t band, msi_plan_t *out)
      * 4e9 x 4095 x 4096 and a 32-bit intermediate would wrap silently
      * somewhere in the middle of the band.
      */
-    uint32_t divint = (uint32_t)(fsynth / MSI_FCOMP_HZ);
-    uint64_t rem    = fsynth - (uint64_t)divint * MSI_FCOMP_HZ;
+    uint32_t divint = (uint32_t)(fsynth / fcomp);
+    uint64_t rem    = fsynth - (uint64_t)divint * fcomp;
 
     /* fraction x THRESH x 4096, rounded */
     uint64_t scale = (uint64_t)MSI_THRESH * 4096U;
-    uint64_t total = (rem * scale + MSI_FCOMP_HZ / 2U) / MSI_FCOMP_HZ;
+    uint64_t total = (rem * scale + fcomp / 2U) / fcomp;
 
     /* Rounding can carry all the way into the integer part. */
     if (total >= scale) { total -= scale; divint++; }
@@ -173,17 +187,17 @@ void msi001_plan(uint32_t freq_hz, msi_band_t band, msi_plan_t *out)
      */
     uint64_t num = (uint64_t)divint * scale + total;
     uint64_t den = scale * b->lodiv;
-    uint64_t flo_act = ((uint64_t)MSI_FCOMP_HZ * num + den / 2U) / den;
+    uint64_t flo_act = (fcomp * num + den / 2U) / den;
 
     uint64_t f_act = flo_act;
-    if (b->up_convert) { f_act -= MSI_FIF1_HZ; }
+    if (b->up_convert) { f_act -= fif1; }
 
     out->f_actual = (uint32_t)f_act;
     out->err_hz   = (int32_t)((int64_t)f_act - (int64_t)freq_hz);
 
     /* Tuning step in micro-Hz, which is the only way to show it without
      * floating point: it is well under a hertz. */
-    out->step_mhz_e6 = (uint32_t)(((uint64_t)MSI_FCOMP_HZ * 1000000U)
+    out->step_mhz_e6 = (uint32_t)((fcomp * 1000000U)
                                   / (b->lodiv * scale));
     out->ok = 1;
 }

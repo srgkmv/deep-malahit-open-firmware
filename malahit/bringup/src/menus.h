@@ -74,6 +74,7 @@ void        radio_mem_chip(const char *num);
  * screen's heartbeat, from the main loop. */
 uint8_t     menu_mem_reguarda(void);
 void        menu_info_poll(void);
+void        menu_ajustes_poll(void);    /* Calibrar PPM's live cell (step 73) */
 
 /* src/memfram.c: where MEM.CSV is this boot, and why the last write was
  * refused ("" when it was not). */
@@ -115,6 +116,14 @@ const char *menu_tema_nombre(void);
 uint32_t    menu_nr_strength(void);
 
 /* ---- provided by main.c ------------------------------------------ */
+
+/* Calibrar PPM (step 73, upstream's): the row's tap - the tuner's REF
+ * corrected from SAM's lock and the dial tuned again - and its value; and
+ * REF set to a
+ * figure in Hz (1 if taken), for a reference measured another way. */
+void        radio_cal_ppm(void);
+const char *radio_cal_ppm_txt(void);
+int         radio_fref(uint32_t hz);
 
 /*
  * What the dial can reach: 100 kHz to upstream's own top, 180 MHz - the

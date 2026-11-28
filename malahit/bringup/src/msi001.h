@@ -24,9 +24,12 @@
  * conjugates the spectrum, which mirrors it about the tuned frequency
  * rather than breaking anything visibly.
  *
- * Reference clock is the same 22 MHz module that feeds the MCU - X1, on
- * the switched rail. One oscillator for both means no beat between them,
- * and it means anything done to that clock is done to the tuner too.
+ * Reference clock: REF_CLK_MSI001, 22 MHz. The schematic of 15/01/2020
+ * draws it as X1, the module that feeds the MCU; ON THIS BOARD IT IS NOT
+ * (the owner, 28/11/2026): the MSi001 has a 22 MHz oscillator of its own.
+ * So the tuner's frequency error is its own, and nothing measured against
+ * the MCU's clock (CPU cycles, the SAI's rate) says anything about it -
+ * see msi001_set_fref_hz() below.
  */
 
 /*
@@ -63,8 +66,8 @@
  * 24.576 or 26; this board agrees with neither.
  */
 #define MSI_XTAL_SEL        1U
-#define MSI_FREF1_HZ        22000000U
-#define MSI_FIF1_HZ         132000000U    /* AM first IF, 22 MHz part */
+#define MSI_FREF1_HZ        22000000U     /* the crystal's NOMINAL value */
+#define MSI_FIF1_MULT       6U            /* AM first IF = 6 x FREF1: 132 MHz */
 
 /*
  * The DC calibration timers are counted in N reference periods, and N is
@@ -90,7 +93,38 @@
  * register map where the address is at the BOTTOM of the word and the
  * datasheet numbers its bits with "bit 0 last sent".
  */
-#define MSI_FCOMP_HZ        (4U * MSI_FREF1_HZ)     /* 88 MHz */
+#define MSI_FCOMP_MULT      4U          /* FCOMP = 4 x FREF1: 88 MHz */
+
+/*
+ * THE REFERENCE AS THE RADIO BELIEVES IT - step 73, 28/11/2026.
+ *
+ * The tuner's oscillator is 22 MHz on its can and some ppm off it in the
+ * radio, so every frequency the synthesiser makes is off by the same ppm
+ * - 10 ppm are 100 Hz at 10 MHz, 1.4 kHz at 144. (The -11 ppm measured on
+ * 25/11/2026, CPU cycles against NTP, is the MCU's X1: on this board the
+ * tuner has an oscillator of its own - BOARD.md section 2.) Upstream's
+ * Calibrar PPM (its main.c, menu_tile_cal_ppm_callback())
+ * measures that from a SAM lock and corrects the crystal frequency the
+ * synthesiser divides by - ms5351_set_xtal_hz() there, this here.
+ *
+ * BOTH THE SYNTHESISER AND THE FIRST IF FOLLOW IT. In the AM path the
+ * tuner's second mixer takes FIF1 down with a LO it makes from the
+ * reference - 6 x REF, whatever REF really is - so the plan has to ask
+ * for FLO = f + 6 x (the believed REF), not f + 132 MHz: corrected in the
+ * synthesiser alone, the AM bands would land 132 MHz x the error away,
+ * 1.32 kHz at 10 ppm, on every frequency alike. With both, the error in
+ * either path is the believed REF's against the real one, times f.
+ *
+ * Range: the nominal +-100 ppm (2.2 kHz). A crystal outside that is not
+ * one this board carries, and a figure outside it is a bad measurement
+ * or a bad record - left as it was, as upstream's ms5351_set_xtal_hz()
+ * does. Returns 1 if taken. The caller retunes: this only changes the
+ * arithmetic of the next plan.
+ */
+#define MSI_FREF_MIN_HZ     (MSI_FREF1_HZ - MSI_FREF1_HZ / 10000U)
+#define MSI_FREF_MAX_HZ     (MSI_FREF1_HZ + MSI_FREF1_HZ / 10000U)
+int      msi001_set_fref_hz(uint32_t hz);
+uint32_t msi001_fref_hz(void);
 
 /*
  * THRESH is pinned at its maximum. It sets the FRAC step size, and AFC

@@ -24,6 +24,7 @@
 #include "emisoras.h"       /* ../../User */
 #include "zona_alta.h"      /* ../../User */
 #include "idioma.h"         /* ../../User */
+#include "demod_am.h"       /* ../../User - SAM's range (step 73) */
 
 /*
  * THE INFORMATION SCREEN - step 72, 28/11/2026. See info.h.
@@ -54,7 +55,7 @@
  *                         reset, boot, saves
  */
 
-#define INFO_PASO       72U         /* the port's step: what is in flash */
+#define INFO_PASO       73U         /* the port's step: what is in flash */
 #define INFO_TOQUES     5U          /* upstream's: taps on the version */
 
 enum {
@@ -65,7 +66,7 @@ enum {
     I_XCHIP, I_XSERIE, I_XFS, I_XSITIO, I_XMEM, I_XMAPA, I_XDATOS, I_XBORRA,
     /* page 3: the measures */
     I_MFRAME, I_MDSP, I_MADC, I_MSNR, I_MIQ, I_MESPEJO, I_MLCD, I_MAUDIO,
-    I_MRESET, I_MBOOT, I_MSAVES,
+    I_MRESET, I_MBOOT, I_MSAVES, I_MSAM,
     I_N
 };
 static const uint8_t k_pag0[3] = { I_VERSION, I_XCHIP, I_MFRAME };
@@ -85,7 +86,8 @@ static const texto_t k_nom[I_N] = {
     T("Suelo y SNR", "Floor and SNR"), T("Cuadratura I/Q", "I/Q quadrature"),
     T("Espejo I/Q", "I/Q mirror"), T("Pantalla", "Display"),
     T("Audio", "Audio"), T("Reinicio", "Reset"),
-    T("Al arrancar", "At boot"), T("Guardados", "Saves")
+    T("Al arrancar", "At boot"), T("Guardados", "Saves"),
+    T("Margen SAM", "SAM range")
 };
 
 static uint8_t  s_pag;
@@ -410,6 +412,26 @@ static void valor(uint8_t id, char *l2, char *l3, size_t n)
             (void)snprintf(l2, n, "FRAM seq %u", (unsigned)settings_seq());
             (void)snprintf(l3, n, tr("fallos %u", "failed %u"), settings_save_errors());
             break;
+        case I_MSAM:
+            /* upstream's INFO_XSAMMARG (step 73): the range, and what SAM
+             * makes of it - with the sign of a carrier out of reach, said
+             * as what to do with the knob */
+            (void)snprintf(l2, n, "+-%u Hz", (unsigned)demod_am_sam_margen_get());
+            if (demod_am_get_mode() != DEMOD_MODE_SAM) {
+                (void)snprintf(l3, n, "%s", tr("en SAM", "in SAM"));
+            } else if (!demod_am_sam_enganchado()) {
+                int8_t t = demod_am_sam_tope();
+
+                (void)snprintf(l3, n, "%s", (t > 0) ? tr("fuera: sube", "out: higher")
+                                          : (t < 0) ? tr("fuera: baja", "out: lower")
+                                                    : tr("sin enganche", "no lock"));
+            } else {
+                float   hz = demod_am_get_sam_carrier_hz();
+                int32_t e  = (int32_t)((hz < 0.0f) ? (hz - 0.5f) : (hz + 0.5f));
+
+                (void)snprintf(l3, n, "%s%d Hz", (e >= 0) ? "+" : "", (int)e);
+            }
+            break;
         default:
             break;
         }
@@ -526,6 +548,17 @@ void info_toca(int8_t h)
             s_toques = 0U;
             console_printf("  info: the advanced pages are open\n");
         }
+        return;
+    }
+    if (id == I_MSAM) {
+        /* upstream's: a value a tap, round from the top to the bottom;
+         * the index from the value in force, not a copy of its own. The
+         * FRAM keeps it (settings_now()). */
+        uint8_t k = (uint8_t)((demod_am_sam_margen_idx() + 1U) % (uint8_t)SAM_MARGEN_OPCIONES);
+
+        demod_am_sam_margen_set(k_sam_margen_hz[k]);
+        s_arma = 0xFFU;
+        console_printf("  info: SAM range -> %u Hz\n", (unsigned)demod_am_sam_margen_get());
         return;
     }
     if (id != I_DFU && id != I_FORMATEAR && id != I_XMAPA && id != I_XDATOS && id != I_XBORRA) {

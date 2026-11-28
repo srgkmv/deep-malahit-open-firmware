@@ -89,6 +89,7 @@
                            * computes the gain with ITS constants */
 #include <math.h>         /* log10f, for the retune test's decibels */
 #include <string.h>       /* strcmp, strcpy: the RDS strip */
+#include <stdio.h>        /* snprintf(): src/snprintf.c - Calibrar PPM */
 #include "fft.h"          /* ../../User/fft.c - upstream */
 #include "iqbal.h"        /* ../../User/iqbal.c - upstream */
 #include "gfx2.h"         /* ../../User/gfx2.c  - upstream */
@@ -5984,6 +5985,7 @@ static int settings_same(const settings_t *a, const settings_t *b)
         && a->rtty_auto == b->rtty_auto && a->cw_aprende == b->cw_aprende
         && a->wfx_lpm == b->wfx_lpm
         && a->huso == b->huso && a->huso_medido == b->huso_medido
+        && a->fref_hz == b->fref_hz && a->sam_margen == b->sam_margen
         && memcmp(a->qth, b->qth, sizeof a->qth) == 0;
 }
 
@@ -6004,6 +6006,8 @@ static void settings_now(settings_t *out)
     out->wfx_lpm    = (uint8_t)(wefax_get_lpm_idx() + 1U);
     out->huso       = hora_huso_byte();
     out->huso_medido = hora_medido_byte();
+    out->fref_hz    = msi001_fref_hz();                     /* step 73 */
+    out->sam_margen = (uint8_t)(demod_am_sam_margen_idx() + 1U);
     {
         /* the locator in force (src/qth.c), zeros past its end or none */
         const char *g = ft8_decoder_get_own_grid();
@@ -7153,6 +7157,206 @@ static int dial_tune(int64_t dial_hz)
         ui_top_draw_rds(&s_top);
     }
     return 1;
+}
+
+/*
+ * CALIBRAR PPM - step 73, 28/11/2026. Upstream's (its main.c:
+ * sam_current_ppm_error(), ppm_texto(), sam_calib_display_draw(),
+ * cal_ppm_avisa(), menu_tile_cal_ppm_callback() and the AJ_CAL_PPM row),
+ * on this board's reference: the MSi001's own 22 MHz oscillator (REF;
+ * not the MCU's X1 on this board - msi001.h), which its synthesiser
+ * divides by (msi001_set_fref_hz()) where upstream's MS5351 divides by
+ * its 26.
+ *
+ * SAM locked on a carrier whose frequency is known - a broadcast
+ * station, which keeps its carrier to a fraction of a hertz - reads how
+ * far the carrier sits from the dial, and that over the dial is the
+ * crystal's error in ppm, the same at every frequency. The row in
+ * Settings > Device applies it: REF believed (1 - ppm) of what it was,
+ * from what it WAS so that two runs compose, the dial tuned again at
+ * once, and the FRAM keeps it (v4 bytes 49-52, a second later as every
+ * setting). Upstream's gates, in its order: in SAM, locked (and if not,
+ * "widen range" when the range is narrow, which is what an uncalibrated
+ * radio at 29 MHz needs - 10 ppm are 290 Hz there, past the 250 Hz
+ * default), and under 50 ppm.
+ *
+ * THE ARITHMETIC IN HERTZ, NOT IN A FLOAT OF THE CRYSTAL. Upstream's
+ * `(float)old_xtal_hz * (1 - ppm/1e6)` rounds 26 MHz to a float's 2 Hz
+ * grid before it starts; here the correction is worked out on its own
+ * (a few hundred hertz, exact in a float) and taken off the integer.
+ *
+ * And the header: upstream's reading beside the strip - "+1,4 PPM" with
+ * a lock, "buscando" without one, nothing outside SAM - repainted only
+ * when its text changes, in its own window (ui_top_draw_sam()). The
+ * strip gives way to it in SAM (compat/malahit_layout.h): g_rds_x2.
+ */
+short g_rds_x2 = UI_TOP_RDS_X2_LLENO;     /* ui_top.c's UI_TOP_RDS_X2 */
+
+#define CAL_PPM_AVISO_MS          6000U
+#define CAL_PPM_SANITY_LIMIT_PPM  50.0f
+#define SAM_TXT_MS                250U    /* the header's figure, 4 a second */
+
+static char     s_cal_ppm_label[16];
+static uint32_t s_cal_ppm_ms;
+static char     s_cal_ppm_txt[16];
+static char     s_sam_txt[16];
+static uint32_t s_sam_txt_ms;
+static int      s_sam_modo_visto = -1;
+
+static float sam_current_ppm_error(void)
+{
+    return (demod_am_get_sam_carrier_hz() / (float)s_tuned_hz) * 1.0e6f;
+}
+
+/* Upstream's, as it is: sign, whole part, a tenth after its comma; `buf`
+ * of 16. */
+static const char *ppm_texto(float ppm_f, char *buf, uint8_t con_ppm)
+{
+    uint8_t negative = (ppm_f < 0.0f) ? 1U : 0U;
+    float mag_f = negative ? -ppm_f : ppm_f;
+    uint16_t whole;
+    uint16_t tenth;
+    int8_t pos = 15;
+    uint8_t i;
+
+    if (mag_f > 9999.0f) { mag_f = 9999.0f; }
+    whole = (uint16_t)mag_f;
+    tenth = (uint16_t)((mag_f - (float)whole) * 10.0f + 0.5f);
+    if (tenth >= 10U) { tenth = 0U; whole++; }
+
+    buf[pos] = '\0';
+    if (con_ppm) {
+        buf[--pos] = 'M'; buf[--pos] = 'P'; buf[--pos] = 'P';
+        buf[--pos] = ' ';
+    }
+    buf[--pos] = (char)('0' + tenth);
+    buf[--pos] = ',';
+    do {
+        if (pos > 0) { buf[--pos] = (char)('0' + (whole % 10U)); }
+        whole /= 10U;
+    } while (whole > 0U && pos > 0);
+    if (pos > 0) { buf[--pos] = negative ? '-' : '+'; }
+
+    for (i = 0U; buf[pos + i] != '\0'; i++) { buf[i] = buf[pos + i]; }
+    buf[i] = '\0';
+    return buf;
+}
+
+static void cal_ppm_avisa(const char *msg)
+{
+    (void)snprintf(s_cal_ppm_label, sizeof s_cal_ppm_label, "%s", msg);
+    s_cal_ppm_ms = board_millis();
+}
+
+/* The tuner's REF to `hz` and the dial tuned again on it: the row's last step, and
+ * an SWD entry for a reference measured some other way. 1 if taken. */
+int radio_fref(uint32_t hz)
+{
+    uint32_t old = msi001_fref_hz();
+
+    if (!msi001_set_fref_hz(hz)) {
+        console_printf("  tuner REF %u Hz refused: outside %u..%u\n", hz,
+                       (uint32_t)MSI_FREF_MIN_HZ, (uint32_t)MSI_FREF_MAX_HZ);
+        return 0;
+    }
+    (void)dial_tune((int64_t)s_tuned_hz);
+    console_printf("  tuner REF %u -> %u Hz (%d Hz, nominal %u)\n", old, hz,
+                   (int32_t)(hz - old), (uint32_t)MSI_FREF1_HZ);
+    return 1;
+}
+
+/* The settings row's tap: upstream's menu_tile_cal_ppm_callback(). */
+void radio_cal_ppm(void)
+{
+    if (demod_am_get_mode() != DEMOD_MODE_SAM) {
+        console_printf("  cal_ppm: not in SAM - tune a station of known "
+                       "frequency in SAM first\n");
+        cal_ppm_avisa(tr("ponte en SAM", "use SAM"));
+        return;
+    }
+    if (!demod_am_sam_enganchado()) {
+        console_printf("  cal_ppm: SAM not locked - nothing to calibrate "
+                       "against (range %u Hz)\n",
+                       (uint32_t)demod_am_sam_margen_get());
+        cal_ppm_avisa((demod_am_sam_margen_get() < 4000U)
+                      ? tr("abre el margen", "widen range")
+                      : tr("sin enganche", "no lock"));
+        return;
+    }
+    {
+        float    ppm = sam_current_ppm_error();
+        float    mag = (ppm < 0.0f) ? -ppm : ppm;
+        uint32_t old = msi001_fref_hz();
+        float    dh  = (float)old * ppm * 1.0e-6f;      /* Hz off REF */
+        int32_t  d   = (int32_t)((dh < 0.0f) ? (dh - 0.5f) : (dh + 0.5f));
+        char     t[16];
+
+        if (mag > CAL_PPM_SANITY_LIMIT_PPM) {
+            console_printf("  cal_ppm: %s ppm is past the %u ppm limit - "
+                           "ignored\n", ppm_texto(ppm, t, 0U),
+                           (uint32_t)CAL_PPM_SANITY_LIMIT_PPM);
+            cal_ppm_avisa(tr("demasiado", "too big"));
+            return;
+        }
+        console_printf("  cal_ppm: SAM carrier %d mHz at %u Hz = %s ppm\n",
+                       (int32_t)(demod_am_get_sam_carrier_hz() * 1000.0f),
+                       s_tuned_hz, ppm_texto(ppm, t, 0U));
+        if (!radio_fref((uint32_t)((int32_t)old - d))) {
+            cal_ppm_avisa(tr("fuera de rango", "out of range"));
+            return;
+        }
+        /* What was APPLIED, not the residue after it - upstream's. */
+        cal_ppm_avisa(ppm_texto(ppm, t, 0U));
+    }
+}
+
+/* The row's value: upstream's AJ_CAL_PPM case. */
+const char *radio_cal_ppm_txt(void)
+{
+    if (s_cal_ppm_label[0] != '\0'
+        && (uint32_t)(board_millis() - s_cal_ppm_ms) < CAL_PPM_AVISO_MS) {
+        return s_cal_ppm_label;
+    }
+    if (demod_am_get_mode() != DEMOD_MODE_SAM) { return tr("en SAM", "in SAM"); }
+    if (!demod_am_sam_enganchado())             { return tr("buscando", "searching"); }
+    return ppm_texto(sam_current_ppm_error(), s_cal_ppm_txt, 0U);
+}
+
+/* From the loop, before emis_poll(): the strip's edge for the mode, and
+ * the header's reading when its text changes. */
+static void sam_ui_poll(void)
+{
+    int  modo = demod_am_get_mode();
+    char nuevo[16];
+
+    if (modo != s_sam_modo_visto) {
+        short x2 = (modo == DEMOD_MODE_SAM) ? (short)UI_TOP_RDS_X2_SAM
+                                            : (short)UI_TOP_RDS_X2_LLENO;
+
+        s_sam_modo_visto = modo;
+        if (x2 != g_rds_x2) {
+            g_rds_x2 = x2;
+            s_sam_txt[0] = '\0';
+            s_top.sam_ppm = 0;
+            /* the banner laid out again for the new width: emis_poll()
+             * re-asks on a mode it has not seen */
+            s_emis_modo_visto = -1;
+            ui_top_draw(&s_top);
+        }
+    }
+    if (modo != DEMOD_MODE_SAM) { return; }
+    if ((uint32_t)(board_millis() - s_sam_txt_ms) < SAM_TXT_MS) { return; }
+    s_sam_txt_ms = board_millis();
+
+    if (!demod_am_sam_enganchado()) {
+        (void)snprintf(nuevo, sizeof nuevo, "%s", tr("buscando", "searching"));
+    } else {
+        (void)ppm_texto(sam_current_ppm_error(), nuevo, 1U);
+    }
+    if (strcmp(nuevo, s_sam_txt) == 0) { return; }
+    memcpy(s_sam_txt, nuevo, sizeof s_sam_txt);
+    s_top.sam_ppm = s_sam_txt;
+    ui_top_draw_sam(&s_top);
 }
 
 /*
@@ -9283,6 +9487,31 @@ int main(void)
                        "build (SETTINGS_LIVE)\n");
     }
 
+    /*
+     * THE TUNER'S REF AS CALIBRAR PPM LEFT IT (step 73), before the first listening
+     * tune - PHASE(20) plans the dial with it. And SAM's lock range.
+     */
+    if (s_boot_have && s_boot_set.fref_hz != 0U
+        && s_boot_set.fref_hz != MSI_FREF1_HZ) {          /* never calibrated: nothing to say */
+        if (msi001_set_fref_hz(s_boot_set.fref_hz)) {
+            int32_t d = (int32_t)(s_boot_set.fref_hz - MSI_FREF1_HZ);
+            char    t[16];
+
+            /* 22 Hz of REF are 1 ppm */
+            console_printf("Tuner REF : %u Hz from the FRAM (Calibrar PPM), "
+                           "%d Hz = %s ppm off 22 MHz\n", s_boot_set.fref_hz,
+                           d, ppm_texto((float)d / 22.0f, t, 0U));
+        } else {
+            console_printf("Tuner REF : stored %u Hz is outside %u..%u - "
+                           "not used, nominal\n", s_boot_set.fref_hz,
+                           (uint32_t)MSI_FREF_MIN_HZ, (uint32_t)MSI_FREF_MAX_HZ);
+        }
+    }
+    if (s_boot_have && s_boot_set.sam_margen >= 1U
+        && s_boot_set.sam_margen <= (uint8_t)SAM_MARGEN_OPCIONES) {
+        demod_am_sam_margen_set(k_sam_margen_hz[s_boot_set.sam_margen - 1U]);
+    }
+
     /* The SPI NOR flash (step 60), on the FRAM's bus and after it:
      * upstream's driver, the chip's identity and its volume. */
     nor_boot_report();
@@ -10042,8 +10271,10 @@ int main(void)
         menu_mem_scan_poll();           /* the memory scan (step 69) */
         recoloca_poll();                /* a saved chart re-aligned (step 71) */
         menu_info_poll();               /* the Information screen's live rows (step 72) */
+        menu_ajustes_poll();            /* Calibrar PPM's live cell (step 73) */
         if (!guarda_pantalla_quieta()) {
             rds_marq_poll();            /* the header's RDS strip, in WFM */
+            sam_ui_poll();              /* SAM's PPM, and the strip's edge (step 73) */
             emis_poll();                /* and outside it, who is on the dial (step 62) */
             estereo_ui_poll();          /* and "WFM ST" in the mode chip */
         }

@@ -56,6 +56,15 @@ without restriction.
 22 MHz also feeds `REF_CLK_MSI001`, so the tuner reference and the MCU
 reference are the same oscillator.
 
+> **NOT ON THIS BOARD** (the owner, 28/11/2026): here the MSi001 has a
+> 22 MHz oscillator of its own - to keep the MCU's noise and a long
+> high-frequency trace away from the tuner, the owner guesses. So the
+> tuner's frequency error is its own: CPU cycles against NTP (-11 ppm,
+> 25/11/2026) measure X1 only, and the radio's tuning is calibrated by
+> Calibrar PPM on a known carrier (step 73). The I/Q sample rate (SAI,
+> from X1) and the tuner then differ by both errors - a few tenths of a
+> hertz on the 12 kHz IF shift, nothing a demodulator notices.
+
 > ### X1 IS ON THE SWITCHED RAIL. READ §3 BEFORE WRITING CLOCK CODE.
 >
 > Pin 4 of the module takes its supply through ferrite bead L27 from the

@@ -1,4 +1,5 @@
 #include <string.h>
+#include <stdio.h>          /* snprintf(): src/snprintf.c */
 #include "menus.h"
 #include "ui_cfg.h"        /* ../../User - upstream */
 #include "ui_grid.h"       /* ../../User - upstream */
@@ -363,7 +364,7 @@ typedef enum {
     AJ_TEMA, AJ_PALETA, AJ_ESTILO, AJ_VOL,
     AJ_SUAV, AJ_PUENTE, AJ_TRAZA,
     AJ_IDIOMA, AJ_BRILLO, AJ_ESTEREO,
-    AJ_HORA, AJ_QTH, AJ_USB, AJ_BD, AJ_INFO
+    AJ_HORA, AJ_QTH, AJ_USB, AJ_BD, AJ_INFO, AJ_CAL_PPM
 } aj_id_t;
 
 /*
@@ -412,6 +413,8 @@ static const struct { texto_t nombre; uint8_t pag; uint8_t id; } k_aj[] = {
      * bootloader; here a tap switches it on and off (usbdisco.h). Not
      * kept in the FRAM: every power-on starts with it off. */
     { T("Disco USB", "USB disk"),      AJ_PAG_EQUIPO,   AJ_USB    },
+    /* upstream's, before Información (step 73, main.c radio_cal_ppm()) */
+    { T("Calibrar PPM", "PPM calib."), AJ_PAG_EQUIPO,   AJ_CAL_PPM },
     /* upstream's, last on its page (step 72, src/info.c) */
     { T("Información", "Information"), AJ_PAG_EQUIPO,   AJ_INFO   },
 };
@@ -525,6 +528,10 @@ static const char *aj_valor(uint8_t id)
         /* upstream's: and if there is no database, it says so */
         if (!emisoras_hay()) { return tr("Sin base", "No database"); }
         return rotulos_puesto() ? tr("Activo", "On") : tr("Apagado", "Off");
+    case AJ_CAL_PPM:
+        /* upstream's: the reading to know when to tap, and for 6 s the
+         * last tap's outcome */
+        return radio_cal_ppm_txt();
     case AJ_USB:
         return !usbdisco_activo() ? tr("Apagado", "Off")
              : usbdisco_con_pc()  ? tr("Con el PC", "PC")
@@ -689,6 +696,11 @@ static void aj_toca(uint8_t id)
     case AJ_BD:
         /* upstream's: only with a database to show */
         if (emisoras_hay()) { rotulos_pon((uint8_t)!rotulos_puesto()); }
+        break;
+    case AJ_CAL_PPM:
+        /* An action that depends on a reading (upstream's words): the
+         * value says what it did. The FRAM keeps the result. */
+        radio_cal_ppm();
         break;
     case AJ_USB:
         /* Off: detaches - the PC should have ejected it first. */
@@ -1043,6 +1055,35 @@ uint8_t menu_mem_reguarda(void)
 
 /* Step 72: the Information screen's live rows, a second at a time - only
  * the cells whose text changed are drawn again. */
+/*
+ * THE SETTINGS SCREEN'S LIVE CELL - step 73. Calibrar PPM shows SAM's
+ * reading as it moves (upstream repaints its rows on every touch and
+ * looks at the clock then; this screen is not repainted unasked), so its
+ * cell is looked at four times a second and drawn again only when its
+ * text changed.
+ */
+void menu_ajustes_poll(void)
+{
+    static uint32_t s_ms;
+    static char     s_visto[16];
+    uint8_t         h;
+
+    if (s_open != MENU_AJUSTES || s_det != DET_NINGUNO) { s_visto[0] = '\0'; return; }
+    if ((uint32_t)(board_millis() - s_ms) < 250U) { return; }
+    s_ms = board_millis();
+    for (h = 0U; h < s_cfg.n; h++) {
+        const char *v;
+
+        if (k_aj[s_aj_of_cel[h]].id != AJ_CAL_PPM) { continue; }
+        v = aj_valor(AJ_CAL_PPM);
+        if (strcmp(v, s_visto) == 0) { return; }
+        (void)snprintf(s_visto, sizeof s_visto, "%s", v);
+        s_cfg.cel[h].valor = v;
+        ui_cfg_draw_one(&s_cfg, (int8_t)h);
+        return;
+    }
+}
+
 void menu_info_poll(void)
 {
     uint16_t c;

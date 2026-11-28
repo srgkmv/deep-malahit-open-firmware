@@ -4,7 +4,49 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
-## START HERE — 28/11/2026, ~20:20: step 72 (the Information screen) IN FLASH, committed and pushed
+## START HERE — 28/11/2026, ~21:10: step 73 (Calibrar PPM) IN FLASH, committed and pushed
+
+**Flash and commit differ by two console strings**: flash holds CRC-32
+644F72CB (benched); the commit renames the tuner's reference from "X1"
+to "REF" in comments and in two console lines (`Tuner REF :`), CRC-32
+E2F956DF, built but NOT written - it goes in with step 74's flash.
+build_flash/bringup.elf is the NEW one: **no swd-call before that
+flash** (addresses may have moved).
+
+Step 73 - `PORTING.md` 73: upstream's Calibrar PPM on the tuner's
+reference (msi001.h `msi001_set_fref_hz()`, the AM path's first IF
+following it), the row in
+Settings > Device, the header's PPM in SAM (the strip gives way to it),
+"SAM range" on Information's measures page, FRAM v4 bytes 49-53 - in
+flash (597 032 bytes, CRC-32 644F72CB), benched with the HackRF, a
+power-off checked.
+
+**The radio's state**: as before the bench - WEFAX 7878.1 kHz, the
+tuner's REF back at the nominal 22 000 000, SAM range 250 Hz.
+
+**THE MSi001 HAS ITS OWN 22 MHz OSCILLATOR ON THIS BOARD** (the owner,
+28/11/2026) - not X1, the MCU's, as the schematic of 15/01/2020 draws it
+(BOARD.md section 2). So the -11 ppm of 25/11 (CPU cycles against NTP)
+is the MCU's clock only and says nothing about where the radio tunes;
+only Calibrar PPM on a known carrier does. The console reader writes THIS session's scratchpad now.
+
+**Next, the owner's order**: 3 the knob's long press, 4 firmware update
+from the disk, 5 spectrum/screen and the rest, 6 USB CAT; then the
+outdoor antenna - where Calibrar PPM gets its real run: a broadcast AM
+carrier in SAM (a big one keeps its carrier to a fraction of a hertz),
+the row tapped, then FT8/WSPR land where WSJT-X says. The owner put the
+calibration off until then (28/11/2026). The tuner's own error is not
+known yet.
+
+**The bench for SAM readings without halting**: OpenOCD read_memory of
+`s_sam` + its size - 4 (`carrier_hz`, the last field of sam_t) and of
+`s_sam_txt` (the header's text), as floats; `hackrf_transfer -R` for a
+carrier that does not stop after the file (the first try's 60 s file ran
+out mid-test). Do not compare SAM readings across HackRF frequencies:
+the HackRF lands several hertz off from one -f to another; move the
+tuner's REF instead (`radio_fref`).
+
+## 28/11/2026, ~20:20: step 72 (the Information screen) IN FLASH, committed and pushed
 
 Step 71 pushed (97f7fe7). Step 72 - `PORTING.md` 72: `src/info.c`,
 upstream's Información with its five taps, DFU and format from the
@@ -43,8 +85,8 @@ clashes). The port does format/erase/BD only over SWD.
 update.bin from the disk (User/cargador.c, boot/). Here: SWD or ROM DFU.
 For a closed radio this matters.
 
-**Radio**: Calibrar PPM - the frequency calibration from a SAM lock on an
-AM carrier (the radio is -11 ppm; FT8/WSPR on the air want it); NCO
+**Radio**: ~~Calibrar PPM~~ (done, step 73: the frequency calibration
+from a SAM lock on an AM carrier); NCO
 tuning (setting + header chip: tune inside the I/Q band without moving
 the LO); RF AGC and Gain (upstream's PGA; here manual ATT and preamp);
 the ATT chip's tap; Altavoz + the SPK chip (speaker amp off); the OVR
@@ -396,7 +438,9 @@ and `deepsdr-ui/out/wsprradio`.
 QTH still the TEST value JN58td.
 
 **Found, for the live pass**: (1) the radio tunes **-11 ppm** (CPU cycles
-against NTP; X1 is the tuner's reference too) - WSPR on 20 m would land
+against NTP; X1 is the tuner's reference too - WRONG on this board, the
+owner 28/11/2026: the MSi001 has its own oscillator, so this is the MCU's
+error only) - WSPR on 20 m would land
 outside its window; needs a frequency calibration first (upstream's SAM
 one, or X1 against the RTC); (2) the HackRF drifts while warming - WSPR
 bench runs need two to four cycles of warm-up and still lose ~2 dB at

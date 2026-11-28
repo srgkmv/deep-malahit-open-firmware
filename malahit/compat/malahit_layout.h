@@ -174,14 +174,35 @@
 #define UI_TOP_RDS_NOM_DY     1
 #define UI_TOP_RDS_MAR_DY    17
 #define UI_TOP_RDS_X1_M       6     /* air after the band pill */
-#define UI_TOP_RDS_X2   (UI_TOP_MEM_X - 6)
-#define UI_TOP_SAM_X        302
-#define UI_TOP_SAM_Y         14
+/*
+ * SAM'S PPM, AND THE STRIP GIVING WAY TO IT - step 73, 28/11/2026.
+ *
+ * Upstream keeps the reading out of the strip (its ui_top.h, 05/10 and
+ * 26/10: both painted in one place, the last one won), under the MEM
+ * button. This header has no row under MEM - 34 rows, MEM at 8..25 - so
+ * here the strip itself gives up its right end, IN SAM ONLY: X2 is a
+ * variable in the firmware's ui_top.c (src/main.c sets it on every mode
+ * change, and the station banner is laid out again for the new width),
+ * and the reading takes 344..397, vertically centred in the header.
+ * Measured in font_ui_10: "+11,0 PPM" 50 px, "-199,9 PPM" 51, "buscando"
+ * 46; past 54 gfx2_text_in() cuts on the right. The window is 342..399,
+ * clear of MEM (406). The host render has no SAM: it keeps the constant.
+ */
+#define UI_TOP_RDS_X2_LLENO (UI_TOP_MEM_X - 6)
+#define UI_TOP_RDS_X2_SAM   (UI_TOP_SAM_RX - 2)
+#ifdef MALAHIT_RDS_X2_VIVO
+extern short g_rds_x2;
+#define UI_TOP_RDS_X2   g_rds_x2
+#else
+#define UI_TOP_RDS_X2   UI_TOP_RDS_X2_LLENO
+#endif
+#define UI_TOP_SAM_X        344
+#define UI_TOP_SAM_Y         10
 #define UI_TOP_SAM_W         54
-#define UI_TOP_SAM_RX       300
-#define UI_TOP_SAM_RY        14
-#define UI_TOP_SAM_RW        56
-#define UI_TOP_SAM_RH        10
+#define UI_TOP_SAM_RX       342
+#define UI_TOP_SAM_RY         8
+#define UI_TOP_SAM_RW        58
+#define UI_TOP_SAM_RH        17
 #define UI_TOP_MEM_X        406     /* 406..439: 5 px of air to the battery at 445 */
 #define UI_TOP_MEM_Y          8
 #define UI_TOP_MEM_W         34     /* "MEM" in font_ui_11 and 4 px a side */

@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include <string.h>
 
 #include "settings.h"
@@ -148,7 +149,11 @@ _Static_assert(sizeof(slot_t) == SLOT_BYTES, "the extension fills the slot");
  *  47  SSTV pictures to the disk: 1 no, 2 BMP 24, 3 BMP 16; 0 = not
  *      stored (no) - step 66
  *  48  WEFAX charts to the disk: 1 no, 2 grey BMP; 0 = not stored (no)
- *  49..59  zero - room. A field added there reads 0 from a record
+ *  49..52  the tuner's REF in Hz as Calibrar PPM left it, little-endian (bytes: the
+ *          field is not 4-aligned); 0 = not stored (22 000 000) - step 73
+ *  53  SAM's lock range, upstream's k_sam_margen_hz[] index + 1;
+ *      0 = not stored (250 Hz) - step 73
+ *  54..59  zero - room. A field added there reads 0 from a record
  *          written before it, so it must mean "not stored" at 0, or
  *          the version goes to 5 (the owner's word allows it).
  *  60  CRC-32 of bytes 0-59
@@ -198,11 +203,15 @@ typedef struct {
     uint8_t  jmp;           /* JMP 1 off 2 on; 0 = written before it */
     uint8_t  sstv_g;        /* SSTV save + 1; 0 = written before it */
     uint8_t  wfx_g;         /* WEFAX save + 1; 0 = written before it */
-    uint8_t  rsv[11];
+    uint8_t  fref[4];       /* tuner REF, Hz, LE; 0 = written before it */
+    uint8_t  sam_m;         /* SAM range index + 1; 0 = written before it */
+    uint8_t  rsv[6];
     uint32_t crc;
 } rec4_t;
 
 _Static_assert(sizeof(rec4_t) == V4_BYTES, "a version-4 slot is 64 bytes");
+_Static_assert(offsetof(rec4_t, fref) == 49U && offsetof(rec4_t, sam_m) == 53U,
+               "bytes 49-53 as the table above says");
 
 static int      s_slot = -1;            /* where the newest record is */
 static int      s_v4_slot = -1;         /* ...if it is a version-4 one */
@@ -393,6 +402,9 @@ int settings_load(settings_t *out)
     out->aj_jmp     = p->jmp;
     out->aj_sstv_guarda = p->sstv_g;
     out->aj_wfx_guarda  = p->wfx_g;
+    out->fref_hz    = (uint32_t)p->fref[0] | ((uint32_t)p->fref[1] << 8)
+                    | ((uint32_t)p->fref[2] << 16) | ((uint32_t)p->fref[3] << 24);
+    out->sam_margen = p->sam_m;
     out->has_rf = out->has_mode = out->has_aj = 1U;
     out->has_sqlnr = out->has_suav = 1U;
     return 1;
@@ -439,6 +451,11 @@ int settings_save(const settings_t *s)
     w.jmp      = s->aj_jmp;
     w.sstv_g   = s->aj_sstv_guarda;
     w.wfx_g    = s->aj_wfx_guarda;
+    w.fref[0]  = (uint8_t)s->fref_hz;
+    w.fref[1]  = (uint8_t)(s->fref_hz >> 8);
+    w.fref[2]  = (uint8_t)(s->fref_hz >> 16);
+    w.fref[3]  = (uint8_t)(s->fref_hz >> 24);
+    w.sam_m    = s->sam_margen;
     w.crc      = crc32_of((const uint8_t *)&w, V4_BYTES - 4U);
 
     fram_write(v4_addr(slot), (const uint8_t *)&w, sizeof w);
