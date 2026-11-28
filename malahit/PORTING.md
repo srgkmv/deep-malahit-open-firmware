@@ -2973,6 +2973,30 @@ Each step should end with something visible on the radio.
    cell read; the Scale page's "-" x5 (130 -> 120), LO/HI, the knob +5
    (40 -> 50), trace, axis and waterfall on 50..120; the auto-scale with
    a Slow waterfall; all put back (40 / 130, off, Fast).
+77. **Zoom 1x / 2x / 4x / 8x.** *28/11/2026, from flash, item 5 of the
+   review, second part*. Upstream's setting and spans (the window shown
+   divided by 2, 4, 8: 168 -> 84, 42, 21 kHz; 375 Hz a bin -> 188, 94,
+   47; a window of 512 x N samples), **not upstream's mechanism**: upstream
+   decimates (a 31-tap half-band a stage) into its 512-point FFT,
+   accumulating N raw blocks - its own comment measures the outer fifth
+   of each half 3-28 dB low and a station just past the edge folding in
+   28 dB down, and it refreshes N times slower. Here every frame's capture
+   is a whole SAI half, 8192 contiguous samples, of which 1x uses 512; the
+   zoom is the LONG FFT of the first 512 x N (Hann, radix-2 as upstream's
+   fft_run(), up to 4096 points; tables and buffers in D2 SRAM): no edge
+   loss, no fold, a fresh window every frame. Scaled as upstream's
+   fft_compute_db_iq() less 20 log10 N (a carrier reads the same at every
+   zoom; the noise per bin falls as the bin narrows), centred on the dial
+   (32 x N bins above the tuner's DC), DC blanked +-2 bins where it lands.
+   The 1x FFT still runs (the I/Q corrector's hook, the probe, the floor).
+   The I/Q correction now covers the 512 x N samples read. The ruler, the
+   stations' labels, a tap (spec_snap on the zoomed trace) and a drag
+   follow the span. FRAM v4 byte 59 - **the last spare byte of the v4
+   record**. **On the radio** with a HackRF carrier at dial + 2 kHz: the
+   ruler 168 / 84 / 21 kHz, the carrier where it belongs and at the same
+   level, the noise lower at 8x; a tap on it at 8x "on the signal,
+   7 879 951 Hz"; the cell 8x -> 1x by a tap. ~2 ms more a frame at 8x,
+   24-26 fps as before.
    Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.

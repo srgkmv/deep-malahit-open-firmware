@@ -5964,6 +5964,7 @@ static void bd_cartel(const char *titulo, const char *linea)
  * down; declared here for settings_now(). */
 static float   s_db_min_usr, s_db_max_usr;
 static uint8_t s_autoesc, s_wf_vel;
+static uint8_t s_zoom;               /* step 77 */
 
 static settings_t s_set_saved;      /* what the FRAM holds, or the boot's */
 static settings_t s_set_seen;       /* the values a frame ago */
@@ -5994,7 +5995,7 @@ static int settings_same(const settings_t *a, const settings_t *b)
         && a->fref_hz == b->fref_hz && a->sam_margen == b->sam_margen
         && a->aj_autoesc == b->aj_autoesc && a->aj_contorno == b->aj_contorno
         && a->aj_cascada == b->aj_cascada && a->aj_esc_lo == b->aj_esc_lo
-        && a->aj_esc_hi == b->aj_esc_hi
+        && a->aj_esc_hi == b->aj_esc_hi && a->aj_zoom == b->aj_zoom
         && memcmp(a->qth, b->qth, sizeof a->qth) == 0;
 }
 
@@ -6022,6 +6023,7 @@ static void settings_now(settings_t *out)
     out->aj_cascada  = (uint8_t)(s_wf_vel + 1U);
     out->aj_esc_lo   = (uint8_t)((int32_t)s_db_min_usr + 40);
     out->aj_esc_hi   = (uint8_t)((int32_t)s_db_max_usr + 40);
+    out->aj_zoom     = (uint8_t)(s_zoom + 1U);                     /* step 77 */
     {
         /* the locator in force (src/qth.c), zeros past its end or none */
         const char *g = ft8_decoder_get_own_grid();
@@ -7980,6 +7982,148 @@ static void escala_eje_sync(void)
 }
 
 /*
+ * ZOOM - step 77, 28/11/2026. Upstream's Zoom 1x / 2x / 4x / 8x (its
+ * main.c, spec_zoom_t and zoom_process_block()): the same spans - the
+ * window shown divided by 2, 4, 8, here 168 -> 84, 42, 21 kHz - the
+ * same resolution - 375 Hz a bin -> 188, 94, 47 - and the same time
+ * window, 512 x N samples. NOT upstream's way of getting there, and on
+ * purpose:
+ *
+ * Upstream decimates - a 31-tap half-band a stage, one to three stages -
+ * and runs its 512-point FFT on what comes out, accumulated over N raw
+ * blocks. Its own comment measures the price: -6 dB at 0.42 of the input
+ * Nyquist, so the outer fifth of each half of the screen is 3 to 28 dB
+ * low, and a strong station just past the edge folds in, 28 dB down. It
+ * also refreshes N times slower.
+ *
+ * Here each frame's capture is a whole SAI half, 8192 contiguous samples
+ * (capture_live()), of which the 1x spectrum uses the first 512. So the
+ * zoom is the long FFT of the first 512 x N of them: Hann, radix-2 as
+ * upstream's fft_run(), 4096 points at most - no filter, so no edge loss
+ * and no fold, and a fresh window every frame. Scaled as upstream's
+ * fft_compute_db_iq() (its log2 approximation, 3.0103 x log2 of the
+ * power) less 20 log10(N), so a carrier reads the same dB at every zoom
+ * and the noise per bin falls by 10 log10(N), as a narrower bin does in
+ * upstream's. Centred on the DIAL (the tuner's DC is s_lo_off below it:
+ * 32 x N bins), and DC blanked +-2 bins where it lands, upstream's rule.
+ *
+ * The 1x FFT still runs every frame: the I/Q corrector's measurement
+ * hook, the probe, the floor, the peak all read it. Its tables and
+ * buffers - 52 kB - are in D2 SRAM, which the SAI rings leave mostly
+ * empty. ~2 ms a frame at 8x.
+ */
+static float   s_db_traza[PAN_SHOWN];   /* the trace's, defined further down */
+static uint8_t s_db_traza_lista;
+#define ZOOM_MAX    4096U
+#define D2SRAM_BSS  __attribute__((section(".d2sram")))
+
+static float    s_zre[ZOOM_MAX] D2SRAM_BSS;
+static float    s_zim[ZOOM_MAX] D2SRAM_BSS;
+static float    s_ztc[ZOOM_MAX / 2U + 1U] D2SRAM_BSS;   /* cos(2 pi k / 4096), k <= 2048 */
+static float    s_zts[ZOOM_MAX / 2U] D2SRAM_BSS;        /* -sin(2 pi k / 4096) */
+static uint8_t  s_ztablas;
+static uint8_t  s_zoom;                 /* 0..3: 1x, 2x, 4x, 8x */
+static float    s_db_zoom[PAN_SHOWN];
+
+static void zoom_tablas(void)
+{
+    uint32_t k;
+
+    for (k = 0U; k <= ZOOM_MAX / 2U; k++) {
+        float a = 2.0f * 3.14159265358979f * (float)k / (float)ZOOM_MAX;
+
+        s_ztc[k] = cosf(a);
+        if (k < ZOOM_MAX / 2U) { s_zts[k] = -sinf(a); }
+    }
+    s_ztablas = 1U;
+}
+
+/* upstream's fft.c log2_approx(), the same scale */
+static float zoom_log2(float x)
+{
+    union { float f; uint32_t i; } v;
+
+    if (x <= 0.0f) { x = 1.0e-9f; }
+    v.f = x;
+    return (float)v.i * 1.1920929e-7f - 126.94269504f;
+}
+
+static float zoom_pot(uint32_t n)
+{
+    return s_zre[n] * s_zre[n] + s_zim[n] * s_zim[n];
+}
+
+/* The window of PAN_SHOWN bins centred on the dial, into s_db_zoom,
+ * from the first 512 x N frames of s_rx (interleaved I, Q). */
+static void zoom_espectro(void)
+{
+    const uint32_t m = (uint32_t)PAN_BINS << s_zoom, sh = 32U - (9U + s_zoom);
+    const uint32_t paso = ZOOM_MAX / m;                  /* stride in the tables */
+    const float    norm = 6.0206f * (float)s_zoom;       /* 20 log10(N) */
+    uint32_t i, j, half, c, ini;
+
+    if (!s_ztablas) { zoom_tablas(); }
+
+    /* Hann (periodic) and bit reversal on the way in, as upstream's */
+    for (i = 0U; i < m; i++) {
+        uint32_t src = __RBIT(i) >> sh;
+        uint32_t k   = (src <= m / 2U) ? src : m - src;
+        float    w   = 0.5f - 0.5f * s_ztc[k * paso];
+
+        s_zre[i] = (float)s_rx[src * 2U] * w;
+        s_zim[i] = (float)s_rx[src * 2U + 1U] * w;
+    }
+    for (i = 0U; i < m; i += 2U) {
+        float br = s_zre[i + 1U], bi = s_zim[i + 1U];
+
+        s_zre[i + 1U] = s_zre[i] - br;  s_zim[i + 1U] = s_zim[i] - bi;
+        s_zre[i] += br;                 s_zim[i] += bi;
+    }
+    for (half = 2U; half < m; half <<= 1U) {
+        uint32_t st = ZOOM_MAX / (2U * half);
+        for (j = 0U; j < half; j++) {
+            float tre = s_ztc[j * st], tim = s_zts[j * st];
+            for (i = j; i < m; i += half << 1U) {
+                uint32_t b = i + half;
+                float br = s_zre[b] * tre - s_zim[b] * tim;
+                float bi = s_zre[b] * tim + s_zim[b] * tre;
+                float ar = s_zre[i], ai = s_zim[i];
+
+                s_zre[b] = ar - br;  s_zim[b] = ai - bi;
+                s_zre[i] = ar + br;  s_zim[i] = ai + bi;
+            }
+        }
+    }
+
+    /* the dial: s_lo_off above the tuner's DC, 32 x N bins with the IF */
+    c   = m / 2U + (uint32_t)(s_lo_off / ((float)PAN_BIN_HZ / (float)(1U << s_zoom)));
+    ini = c - PAN_SHOWN / 2U;
+    for (i = 0U; i < PAN_SHOWN; i++) {
+        uint32_t n = ((ini + i) + m / 2U) & (m - 1U);    /* undo the shift */
+
+        s_db_zoom[i] = 3.0103f * zoom_log2(zoom_pot(n)) - norm;
+    }
+    /* the tuner's DC, upstream's blank: +-2 bins, the mean of +-4 */
+    if (m / 2U >= ini + 4U && m / 2U + 4U < ini + PAN_SHOWN) {
+        uint32_t d = m / 2U - ini;
+        float    f = 0.5f * (s_db_zoom[d - 4U] + s_db_zoom[d + 4U]);
+
+        for (i = d - 2U; i <= d + 2U; i++) { s_db_zoom[i] = f; }
+    }
+}
+
+uint8_t radio_zoom(void) { return s_zoom; }
+
+void radio_zoom_pon(uint8_t z)
+{
+    s_zoom = (z <= 3U) ? z : 0U;
+    s_chrome.span_hz = PAN_SHOWN_HZ >> s_zoom;
+    s_db_traza_lista = 0U;              /* a new picture: no blend with the old */
+    s_wf_frames = 0U;
+    if (menu_open_id() == MENU_NONE && !digi_en_pantalla()) { spec_chrome_draw(&s_chrome); }
+}
+
+/*
  * One new waterfall row out of a finished spectrum.
  *
  * The trace is 440 px and the window shown is PAN_SHOWN = 448 bins, so
@@ -8868,8 +9012,9 @@ static void spec_tap_tune(uint16_t x)
     } else {
         b = bin;
     }
-    f = (int64_t)s_tuned_hz
-      + (int64_t)(((double)b - (double)(PAN_SHOWN / 2U)) * (double)PAN_BIN_HZ);
+    f = (int64_t)s_tuned_hz           /* a bin is PAN_BIN_HZ / N under the zoom (step 77) */
+      + (int64_t)(((double)b - (double)(PAN_SHOWN / 2U)) * (double)PAN_BIN_HZ
+                  / (double)(1U << s_zoom));
 
     /* And landing on a carrier in CW puts the DIAL a tone below it, so it
      * sounds at the pitch instead of at zero beat, which is silence -
@@ -8904,7 +9049,7 @@ static void spec_drag_tune(uint16_t x, uint16_t prev_x)
 
     if (dx == 0 || step <= 0.0f) { return; }
     /* Right is DOWN: the content moves with the finger. */
-    s_sp_accum -= (float)dx * ((float)PAN_SHOWN_HZ / (float)SPC_TRACE_W);
+    s_sp_accum -= (float)dx * ((float)(PAN_SHOWN_HZ >> s_zoom) / (float)SPC_TRACE_W);
     steps = (int32_t)(s_sp_accum / step);
     if (steps == 0) { return; }
     s_sp_accum -= (float)steps * step;
@@ -9811,6 +9956,10 @@ int main(void)
             spectrum_set_line_smooth((uint8_t)(b->aj_contorno - 1U));
         }
         if (b->aj_cascada >= 1U && b->aj_cascada <= WF_VEL_N) { radio_cascada_pon((uint8_t)(b->aj_cascada - 1U)); }
+        if (b->aj_zoom >= 2U && b->aj_zoom <= 4U) {       /* the chrome is drawn later */
+            s_zoom = (uint8_t)(b->aj_zoom - 1U);
+            s_chrome.span_hz = PAN_SHOWN_HZ >> s_zoom;
+        }
     }
 
     /* The SPI NOR flash (step 60), on the FRAM's bus and after it:
@@ -10731,7 +10880,9 @@ int main(void)
          * spectrum below and anything grafted later see one corrected
          * copy and nobody corrects twice.
          */
-        iqbal_bloque(s_rx, PAN_BINS);
+        /* The zoom's long FFT reads 512 x N of the capture: corrected
+         * as far as it reads (step 77). */
+        iqbal_bloque(s_rx, (uint32_t)PAN_BINS << s_zoom);
 
         deinterleave(PAN_BINS);
         fft_compute_db_iq(s_i, s_q, s_db);
@@ -10775,7 +10926,14 @@ int main(void)
         /* Under an open menu the trace is not drawn - the screen is
          * the menu's (src/menus.h) - but the waterfall keeps its rows,
          * so it is current the moment the menu closes. */
-        traza_suaviza(&s_db[s_pan_lo]);
+        /* The zoom (step 77): its own long FFT of the same capture. */
+        const float *ventana = &s_db[s_pan_lo];
+
+        if (s_zoom != 0U) {
+            zoom_espectro();
+            ventana = s_db_zoom;
+        }
+        traza_suaviza(ventana);
         /* Autoescala (step 76): upstream feeds it the trace, so do we. */
         if (s_autoesc) { spec_agc_step(s_db_traza, PAN_SHOWN, &s_db_min, &s_db_max); }
         if (guarda_pantalla_quieta()) {
@@ -10819,7 +10977,7 @@ int main(void)
          * wire and had to wait, which is the healthy case.
          */
         uint64_t w0 = board_cycles();
-        uint8_t  linea = ui_wf_push(&s_db[s_pan_lo], PAN_SHOWN);
+        uint8_t  linea = ui_wf_push(ventana, PAN_SHOWN);
 
         /* The blit only when a line came down (step 76: a slow waterfall
          * is a cheap frame), or the first frame the area is ours again. */

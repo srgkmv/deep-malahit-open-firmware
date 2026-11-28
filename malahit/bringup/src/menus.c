@@ -366,7 +366,7 @@ typedef enum {
     AJ_SUAV, AJ_PUENTE, AJ_TRAZA,
     AJ_IDIOMA, AJ_BRILLO, AJ_ESTEREO,
     AJ_HORA, AJ_QTH, AJ_USB, AJ_BD, AJ_INFO, AJ_CAL_PPM, AJ_ACTUALIZA,
-    AJ_ESCALA, AJ_AUTOESC, AJ_CONTORNO, AJ_CASCADA
+    AJ_ESCALA, AJ_AUTOESC, AJ_CONTORNO, AJ_CASCADA, AJ_ZOOM
 } aj_id_t;
 
 /*
@@ -412,6 +412,7 @@ static const struct { texto_t nombre; uint8_t pag; uint8_t id; } k_aj[] = {
      * and NCO to come) */
     { T("Escala", "Scale"),            AJ_PAG_ESPECTRO, AJ_ESCALA },
     { T("Autoescala", "Auto scale"),   AJ_PAG_ESPECTRO, AJ_AUTOESC },
+    { T("Zoom", "Zoom"),               AJ_PAG_ESPECTRO, AJ_ZOOM   },   /* step 77 */
     { T("Suavizado", "Smoothing"),     AJ_PAG_ESPECTRO, AJ_SUAV   },   /* upstream's place: before Puente */
     { T("Contorno", "Contour"),        AJ_PAG_ESPECTRO, AJ_CONTORNO },
     { T("Puente", "Bridge"),           AJ_PAG_ESPECTRO, AJ_PUENTE },
@@ -622,6 +623,10 @@ static const char *aj_valor(uint8_t id)
     case AJ_AUTOESC:  return radio_autoesc() ? tr("Activa", "On") : tr("Apagada", "Off");
     case AJ_CONTORNO: return num_txt(s_aj_buf, (int32_t)radio_contorno(), 0);
     case AJ_CASCADA:  return radio_cascada_nombre();
+    case AJ_ZOOM: {
+        static const char *const k_z[4] = { "1x", "2x", "4x", "8x" };   /* upstream's */
+        return k_z[radio_zoom() & 3U];
+    }
     case AJ_USB:
         return !usbdisco_activo() ? tr("Apagado", "Off")
              : usbdisco_con_pc()  ? tr("Con el PC", "PC")
@@ -886,6 +891,7 @@ static void aj_toca(uint8_t id)
     case AJ_PUENTE: spectrum_set_bridge(spectrum_get_bridge() ? 0U : 1U); break;
     case AJ_ESCALA:   det_open(DET_ESCALA); return;
     case AJ_AUTOESC:  radio_autoesc_pon((uint8_t)!radio_autoesc()); break;
+    case AJ_ZOOM:     radio_zoom_pon((uint8_t)((radio_zoom() + 1U) & 3U)); break;   /* upstream's 1-2-4-8-1 */
     case AJ_CONTORNO:
         radio_contorno_pon((uint8_t)((radio_contorno() + 1U) % (SPECTRUM_LINE_SMOOTH_MAX + 1U)));
         break;

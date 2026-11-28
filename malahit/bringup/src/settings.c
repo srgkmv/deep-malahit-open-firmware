@@ -158,7 +158,9 @@ _Static_assert(sizeof(slot_t) == SLOT_BYTES, "the extension fills the slot");
  *  56  Cascada: the waterfall's speed, index + 1; 0 = not stored (Fast)
  *  57  the scale's bottom, dB + 40 (Escala, the person's - not what the
  *  58  auto-scale draws) and its top; 0 = not stored (40 / 130)
- *  59  zero - room. A field added there reads 0 from a record
+ *  59  Zoom: 0..3 (1x, 2x, 4x, 8x) + 1; 0 = not stored (1x) - step 77.
+ *      THE RECORD IS FULL WITH THIS: the next field is a version 5 (or a
+ *      bigger slot), not a spare byte. A field added there reads 0 from a record
  *          written before it, so it must mean "not stored" at 0, or
  *          the version goes to 5 (the owner's word allows it).
  *  60  CRC-32 of bytes 0-59
@@ -215,7 +217,7 @@ typedef struct {
     uint8_t  cascada;       /* speed index + 1; 0 = written before it */
     uint8_t  esc_lo;        /* dB + 40; 0 = written before it */
     uint8_t  esc_hi;
-    uint8_t  rsv[1];
+    uint8_t  zoom;          /* step 77: 0..3 + 1; 0 = written before it */
     uint32_t crc;
 } rec4_t;
 
@@ -421,6 +423,7 @@ int settings_load(settings_t *out)
     out->aj_cascada  = p->cascada;
     out->aj_esc_lo   = p->esc_lo;
     out->aj_esc_hi   = p->esc_hi;
+    out->aj_zoom     = p->zoom;
     out->has_rf = out->has_mode = out->has_aj = 1U;
     out->has_sqlnr = out->has_suav = 1U;
     return 1;
@@ -477,6 +480,7 @@ int settings_save(const settings_t *s)
     w.cascada  = s->aj_cascada;
     w.esc_lo   = s->aj_esc_lo;
     w.esc_hi   = s->aj_esc_hi;
+    w.zoom     = s->aj_zoom;
     w.crc      = crc32_of((const uint8_t *)&w, V4_BYTES - 4U);
 
     fram_write(v4_addr(slot), (const uint8_t *)&w, sizeof w);

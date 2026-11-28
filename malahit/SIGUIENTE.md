@@ -4,7 +4,22 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
-## START HERE — 28/11/2026, ~23:50: step 76 (the spectrum page) IN FLASH, committed and pushed
+## START HERE — 29/11/2026, ~00:35: step 77 (Zoom) IN FLASH, committed and pushed
+
+Step 76 pushed (7f742d7). Step 77 - `PORTING.md` 77: Zoom 1-8x by a
+long FFT of the capture (not upstream's decimators - why in PORTING) - in
+flash (606 552 bytes, CRC-32 96DB6CE7, step 77, the working tree's),
+benched with a HackRF carrier; the radio left at 1x, 7878.1 kHz USB,
+the HackRF off.
+
+**The FRAM v4 record is FULL** (byte 59 = the zoom): the next stored
+setting needs a version 5 or a bigger slot (settings.c).
+
+Item 5's parts left: (3) Reposo, Altavoz + the SPK chip, Mando, Filtro
+FM, RDS on/off; (4) Analizador and NCO; (5) CW pitch, speed, auto-lock;
+(6) the OVR chip, the ATT chip's tap, RF AGC.
+
+## 28/11/2026, ~23:50: step 76 (the spectrum page) IN FLASH, committed and pushed
 
 Step 75 pushed (dcdff7c). Item 5 of the review, split by me into six
 parts (the owner may reorder): (1) Espectro - Escala, Autoescala,
@@ -161,7 +176,7 @@ the LO); RF AGC and Gain (upstream's PGA; here manual ATT and preamp);
 the ATT chip's tap; Altavoz + the SPK chip (speaker amp off); the OVR
 chip; Filtro FM (WFM IF 80/96 kHz); RDS on/off (always on here).
 
-**Spectrum and screen**: Zoom 1-8x; ~~Escala (dB range) and Autoescala;
+**Spectrum and screen**: ~~Zoom 1-8x~~ (done, step 77); ~~Escala (dB range) and Autoescala;
 Contorno (line smoothing passes); Cascada (waterfall speed, 5 steps)~~
 (done, step 76);
 Analizador (the audio spectrum at 2400..150 Hz instead of RF); Reposo

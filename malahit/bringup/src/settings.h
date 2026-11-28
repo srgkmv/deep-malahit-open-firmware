@@ -104,6 +104,7 @@ typedef struct {
     uint8_t  aj_cascada;    /* v4 byte 56: waterfall speed index + 1; 0 = not stored (Fast) */
     uint8_t  aj_esc_lo;     /* v4 bytes 57-58: the person's scale, dB + 40 */
     uint8_t  aj_esc_hi;     /*   (-30..135 -> 10..175); 0 = not stored (40 / 130) */
+    uint8_t  aj_zoom;       /* v4 byte 59: Zoom 0..3 (1x..8x) + 1; 0 = not stored (1x) - step 77 */
 } settings_t;
 
 #define SET_AJ_NB_MASK      0x03U   /* blanker level 0-3 */

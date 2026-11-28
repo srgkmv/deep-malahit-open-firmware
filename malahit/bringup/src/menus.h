@@ -141,6 +141,10 @@ uint8_t     radio_cascada(void);
 uint8_t     radio_cascada_n(void);
 const char *radio_cascada_nombre(void);
 void        radio_cascada_pon(uint8_t i);
+/* Zoom (step 77): 0..3 for 1x..8x - the long FFT, the ruler and the
+ * finger's Hz per pixel follow. */
+uint8_t     radio_zoom(void);
+void        radio_zoom_pon(uint8_t z);
 void        radio_actualiza(uint32_t paso);     /* returns only if the PC has the disk */
 void        menu_actualiza_olvida(void);
 
