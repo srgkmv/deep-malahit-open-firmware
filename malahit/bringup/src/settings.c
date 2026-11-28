@@ -153,7 +153,12 @@ _Static_assert(sizeof(slot_t) == SLOT_BYTES, "the extension fills the slot");
  *          field is not 4-aligned); 0 = not stored (22 000 000) - step 73
  *  53  SAM's lock range, upstream's k_sam_margen_hz[] index + 1;
  *      0 = not stored (250 Hz) - step 73
- *  54..59  zero - room. A field added there reads 0 from a record
+ *  54  Autoescala: 1 off, 2 on; 0 = not stored (off) - step 76
+ *  55  Contorno: line smoothing passes + 1; 0 = not stored (none)
+ *  56  Cascada: the waterfall's speed, index + 1; 0 = not stored (Fast)
+ *  57  the scale's bottom, dB + 40 (Escala, the person's - not what the
+ *  58  auto-scale draws) and its top; 0 = not stored (40 / 130)
+ *  59  zero - room. A field added there reads 0 from a record
  *          written before it, so it must mean "not stored" at 0, or
  *          the version goes to 5 (the owner's word allows it).
  *  60  CRC-32 of bytes 0-59
@@ -205,11 +210,17 @@ typedef struct {
     uint8_t  wfx_g;         /* WEFAX save + 1; 0 = written before it */
     uint8_t  fref[4];       /* tuner REF, Hz, LE; 0 = written before it */
     uint8_t  sam_m;         /* SAM range index + 1; 0 = written before it */
-    uint8_t  rsv[6];
+    uint8_t  autoesc;       /* step 76: 1 off 2 on; 0 = written before it */
+    uint8_t  contorno;      /* passes + 1; 0 = written before it */
+    uint8_t  cascada;       /* speed index + 1; 0 = written before it */
+    uint8_t  esc_lo;        /* dB + 40; 0 = written before it */
+    uint8_t  esc_hi;
+    uint8_t  rsv[1];
     uint32_t crc;
 } rec4_t;
 
 _Static_assert(sizeof(rec4_t) == V4_BYTES, "a version-4 slot is 64 bytes");
+_Static_assert(offsetof(rec4_t, esc_hi) == 58U, "bytes 54-58 as the table above says");
 _Static_assert(offsetof(rec4_t, fref) == 49U && offsetof(rec4_t, sam_m) == 53U,
                "bytes 49-53 as the table above says");
 
@@ -405,6 +416,11 @@ int settings_load(settings_t *out)
     out->fref_hz    = (uint32_t)p->fref[0] | ((uint32_t)p->fref[1] << 8)
                     | ((uint32_t)p->fref[2] << 16) | ((uint32_t)p->fref[3] << 24);
     out->sam_margen = p->sam_m;
+    out->aj_autoesc  = p->autoesc;
+    out->aj_contorno = p->contorno;
+    out->aj_cascada  = p->cascada;
+    out->aj_esc_lo   = p->esc_lo;
+    out->aj_esc_hi   = p->esc_hi;
     out->has_rf = out->has_mode = out->has_aj = 1U;
     out->has_sqlnr = out->has_suav = 1U;
     return 1;
@@ -456,6 +472,11 @@ int settings_save(const settings_t *s)
     w.fref[2]  = (uint8_t)(s->fref_hz >> 16);
     w.fref[3]  = (uint8_t)(s->fref_hz >> 24);
     w.sam_m    = s->sam_margen;
+    w.autoesc  = s->aj_autoesc;
+    w.contorno = s->aj_contorno;
+    w.cascada  = s->aj_cascada;
+    w.esc_lo   = s->aj_esc_lo;
+    w.esc_hi   = s->aj_esc_hi;
     w.crc      = crc32_of((const uint8_t *)&w, V4_BYTES - 4U);
 
     fram_write(v4_addr(slot), (const uint8_t *)&w, sizeof w);

@@ -128,6 +128,19 @@ int         radio_fref(uint32_t hz);
 /* UPDATE.BIN (step 75): to the bootloader - the notice, the mark, a
  * reset; does not come back. And the settings cell's look at the disk
  * forgotten, when the PC may have changed it (usbdisco_cierra()). */
+/* The spectrum page (step 76): the scale drawn and the person's limits
+ * moved (alto 1 = the top, 2 dB a detent; switches the auto-scale off),
+ * the auto-scale, the contour passes, the waterfall's speed. */
+void        radio_escala(int16_t *lo, int16_t *hi);
+void        radio_escala_mueve(uint8_t alto, int32_t d);
+uint8_t     radio_autoesc(void);
+void        radio_autoesc_pon(uint8_t on);
+uint8_t     radio_contorno(void);
+void        radio_contorno_pon(uint8_t n);
+uint8_t     radio_cascada(void);
+uint8_t     radio_cascada_n(void);
+const char *radio_cascada_nombre(void);
+void        radio_cascada_pon(uint8_t i);
 void        radio_actualiza(uint32_t paso);     /* returns only if the PC has the disk */
 void        menu_actualiza_olvida(void);
 

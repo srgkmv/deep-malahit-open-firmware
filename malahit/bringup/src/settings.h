@@ -98,6 +98,12 @@ typedef struct {
     uint8_t  sam_margen;    /* v4 byte 53: SAM's lock range, upstream's
                                k_sam_margen_hz[] index + 1; 0 = not stored
                                (its default, 250 Hz) - step 73 */
+    uint8_t  aj_autoesc;    /* v4 byte 54: Autoescala 1 off / 2 on;
+                               0 = not stored (off - upstream's is on) - step 76 */
+    uint8_t  aj_contorno;   /* v4 byte 55: Contorno passes + 1; 0 = not stored (0) */
+    uint8_t  aj_cascada;    /* v4 byte 56: waterfall speed index + 1; 0 = not stored (Fast) */
+    uint8_t  aj_esc_lo;     /* v4 bytes 57-58: the person's scale, dB + 40 */
+    uint8_t  aj_esc_hi;     /*   (-30..135 -> 10..175); 0 = not stored (40 / 130) */
 } settings_t;
 
 #define SET_AJ_NB_MASK      0x03U   /* blanker level 0-3 */

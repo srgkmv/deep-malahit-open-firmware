@@ -4,7 +4,28 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
-## START HERE — 28/11/2026, ~23:30: step 75 (the bootloader, firmware from the disk) IN FLASH, committed and pushed
+## START HERE — 28/11/2026, ~23:50: step 76 (the spectrum page) IN FLASH, committed and pushed
+
+Step 75 pushed (dcdff7c). Item 5 of the review, split by me into six
+parts (the owner may reorder): (1) Espectro - Escala, Autoescala,
+Contorno, Cascada: DONE, step 76; (2) Zoom 1-8x; (3) Reposo, Altavoz +
+the SPK chip, Mando, Filtro FM, RDS on/off; (4) Analizador and NCO; (5)
+CW pitch, speed, auto-lock; (6) the OVR chip, the ATT chip's tap, RF AGC.
+
+Step 76 - `PORTING.md` 76 - in flash (605 072 bytes, CRC-32 90E697EC,
+step 76, the working tree's), benched over SWD; the settings put back as
+they were (scale 40 / 130, auto-scale off - its default HERE, see
+PORTING - waterfall Fast).
+
+**`swd.sh flashon build_flash/bringup.bin`**: writes the application and
+starts the radio by itself - no power press. Use it for every bench
+flash from now on.
+
+**The big knob on the bench** moved address with step 75: read it from
+the map, `.bss.s_qsteps` of `up_encoder.o` (0x2405e4a8 now); -4 per
+detent is one detent "up".
+
+## 28/11/2026, ~23:30: step 75 (the bootloader, firmware from the disk) IN FLASH, committed and pushed
 
 Step 74 pushed (8ac6b76). Step 75 - `PORTING.md` 75, and **`WORKING.md`
 "THE BOOTLOADER" before writing flash**: sector 0 is a bootloader now
@@ -140,8 +161,9 @@ the LO); RF AGC and Gain (upstream's PGA; here manual ATT and preamp);
 the ATT chip's tap; Altavoz + the SPK chip (speaker amp off); the OVR
 chip; Filtro FM (WFM IF 80/96 kHz); RDS on/off (always on here).
 
-**Spectrum and screen**: Zoom 1-8x; Escala (dB range) and Autoescala;
-Contorno (line smoothing passes); Cascada (waterfall speed, 5 steps);
+**Spectrum and screen**: Zoom 1-8x; ~~Escala (dB range) and Autoescala;
+Contorno (line smoothing passes); Cascada (waterfall speed, 5 steps)~~
+(done, step 76);
 Analizador (the audio spectrum at 2400..150 Hz instead of RF); Reposo
 (screen sleep).
 

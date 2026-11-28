@@ -365,7 +365,8 @@ typedef enum {
     AJ_TEMA, AJ_PALETA, AJ_ESTILO, AJ_VOL,
     AJ_SUAV, AJ_PUENTE, AJ_TRAZA,
     AJ_IDIOMA, AJ_BRILLO, AJ_ESTEREO,
-    AJ_HORA, AJ_QTH, AJ_USB, AJ_BD, AJ_INFO, AJ_CAL_PPM, AJ_ACTUALIZA
+    AJ_HORA, AJ_QTH, AJ_USB, AJ_BD, AJ_INFO, AJ_CAL_PPM, AJ_ACTUALIZA,
+    AJ_ESCALA, AJ_AUTOESC, AJ_CONTORNO, AJ_CASCADA
 } aj_id_t;
 
 /*
@@ -401,12 +402,20 @@ static const struct { texto_t nombre; uint8_t pag; uint8_t id; } k_aj[] = {
     { T("Tema", "Theme"),              AJ_PAG_PANTALLA, AJ_TEMA   },
     { T("Paleta", "Palette"),          AJ_PAG_PANTALLA, AJ_PALETA },
     { T("Estilo", "Style"),            AJ_PAG_PANTALLA, AJ_ESTILO },
+    /* upstream's place since step 76 - it was on Espectro here, which
+     * needs the room for upstream's own nine */
+    { T("Traza", "Trace"),             AJ_PAG_PANTALLA, AJ_TRAZA  },
     { T("Volumen", "Volume"),          AJ_PAG_PANTALLA, AJ_VOL    },
     { T("Brillo", "Brightness"),       AJ_PAG_PANTALLA, AJ_BRILLO },   /* upstream's: after Volumen */
     { T("BD en espectro", "DB on spectrum"), AJ_PAG_PANTALLA, AJ_BD }, /* upstream's, step 61 (rotulos.c) */
+    /* upstream's Espectro page, in its order (step 76; Zoom, Analizador
+     * and NCO to come) */
+    { T("Escala", "Scale"),            AJ_PAG_ESPECTRO, AJ_ESCALA },
+    { T("Autoescala", "Auto scale"),   AJ_PAG_ESPECTRO, AJ_AUTOESC },
     { T("Suavizado", "Smoothing"),     AJ_PAG_ESPECTRO, AJ_SUAV   },   /* upstream's place: before Puente */
+    { T("Contorno", "Contour"),        AJ_PAG_ESPECTRO, AJ_CONTORNO },
     { T("Puente", "Bridge"),           AJ_PAG_ESPECTRO, AJ_PUENTE },
-    { T("Traza", "Trace"),             AJ_PAG_ESPECTRO, AJ_TRAZA  },
+    { T("Cascada", "Waterfall"),       AJ_PAG_ESPECTRO, AJ_CASCADA },
     { T("Hora por radio", "Radio clock"), AJ_PAG_DIGITAL, AJ_HORA },  /* upstream's, step 56 */
     { T("QTH", "QTH"),                 AJ_PAG_EQUIPO,   AJ_QTH    },   /* upstream's, step 57: before Idioma */
     { T("Idioma", "Language"),         AJ_PAG_EQUIPO,   AJ_IDIOMA },
@@ -445,7 +454,11 @@ static const texto_t k_nb_nom[4] = {
  * moved onto the grid the FRAM stores it on (settings.h). Suavizado:
  * upstream's 0..95 % in 5s (SPECTRUM_SMOOTH_* in its main.c).
  */
-enum { DET_NINGUNO = 0, DET_SQL, DET_NR, DET_VOL, DET_ATT, DET_SUAV, DET_BRILLO };
+enum { DET_NINGUNO = 0, DET_SQL, DET_NR, DET_VOL, DET_ATT, DET_SUAV, DET_BRILLO, DET_ESCALA };
+
+/* Escala's page moves one limit at a time, upstream's: the knob's press or
+ * the LO / HI button changes which (s_scale_adjust_max in its main.c). */
+static uint8_t s_esc_alto = 1U;
 
 /* Upstream's knob on Brillo: 20..100 % in 5s (BACKLIGHT_STEP and the
  * clamp in its tune_encoder_poll()); backlight.c's own floor is 10. */
@@ -461,6 +474,7 @@ enum { DET_NINGUNO = 0, DET_SQL, DET_NR, DET_VOL, DET_ATT, DET_SUAV, DET_BRILLO 
 static uint8_t        s_det;             /* DET_*: which one is up, 0 = grid */
 static ui_det_state_t s_dst;
 static char           s_det_val[16];
+static char           s_det_pie[64];
 /*
  * Upstream boots with 50 (s_nr_strength in its main.c); nr_ss_init()
  * leaves 0, which nr_ss.c documents as a transparent bypass. This port
@@ -592,6 +606,22 @@ static const char *aj_valor(uint8_t id)
         return radio_cal_ppm_txt();
     case AJ_ACTUALIZA:
         return upd_valor();
+    case AJ_ESCALA: {
+        /* upstream's: both limits at once, "-110 / -20" - what is drawn */
+        int16_t lo, hi;
+        char    a[8], b[8];
+
+        static char t[16];      /* its own: the page's other cells share s_aj_buf */
+
+        radio_escala(&lo, &hi);
+        (void)num_txt(a, lo, 0);
+        (void)num_txt(b, hi, 0);
+        (void)snprintf(t, sizeof t, "%s / %s", a, b);
+        return t;
+    }
+    case AJ_AUTOESC:  return radio_autoesc() ? tr("Activa", "On") : tr("Apagada", "Off");
+    case AJ_CONTORNO: return num_txt(s_aj_buf, (int32_t)radio_contorno(), 0);
+    case AJ_CASCADA:  return radio_cascada_nombre();
     case AJ_USB:
         return !usbdisco_activo() ? tr("Apagado", "Off")
              : usbdisco_con_pc()  ? tr("Con el PC", "PC")
@@ -658,6 +688,27 @@ static void det_fmt(void)
         s_dst.valor  = num_txt(s_det_val, (int32_t)backlight_get_percent(), 0);
         s_dst.pie    = tr("% de la luz de la pantalla", "% of the screen's light");
         break;
+    case DET_ESCALA: {
+        /* upstream's: the big number is the limit being moved, the title
+         * says which, the line under it where the other one is */
+        int16_t lo, hi;
+        char    o[8];
+
+        radio_escala(&lo, &hi);
+        s_dst.titulo = s_esc_alto ? tr("Escala: límite alto", "Scale: upper limit")
+                                  : tr("Escala: límite bajo", "Scale: lower limit");
+        s_dst.valor  = num_txt(s_det_val, s_esc_alto ? hi : lo, " dB");
+        (void)num_txt(o, s_esc_alto ? lo : hi, " dB");
+        (void)snprintf(s_det_pie, sizeof s_det_pie,
+                       s_esc_alto ? tr("el bajo en %s%s", "the lower one at %s%s")
+                                  : tr("el alto en %s%s", "the upper one at %s%s"),
+                       o, radio_autoesc() ? tr(" (autoescala: el mando la apaga)",
+                                               " (auto scale: the knob turns it off)") : "");
+        s_dst.pie    = s_det_pie;
+        s_dst.alt    = tr("Cambiar a LO / HI", "Switch to LO / HI");
+        s_dst.alt_on = s_esc_alto;
+        break;
+    }
     case DET_SUAV:
         /* The number alone: font_num_31 has no '%' (nor has upstream's
          * font_num_44, so upstream's own page draws "25 " here), so the
@@ -696,6 +747,7 @@ static void det_add(int32_t d)
     /* "+" is more gain, so the shown "-59 dB" goes UP: less reduction. */
     case DET_ATT: (void)radio_att_set(radio_att_db() - (int)d); break;
     case DET_SUAV: (void)radio_suav_set(radio_suav_pct() + 5 * (int)d); break;
+    case DET_ESCALA: radio_escala_mueve(s_esc_alto, d); break;
     case DET_BRILLO: {
         int32_t v = (int32_t)backlight_get_percent() + d * BRILLO_STEP;
 
@@ -832,6 +884,16 @@ static void aj_toca(uint8_t id)
         spectrum_set_style((spectrum_style_t)(((uint8_t)spectrum_get_style() + 1U) % 3U));
         break;
     case AJ_PUENTE: spectrum_set_bridge(spectrum_get_bridge() ? 0U : 1U); break;
+    case AJ_ESCALA:   det_open(DET_ESCALA); return;
+    case AJ_AUTOESC:  radio_autoesc_pon((uint8_t)!radio_autoesc()); break;
+    case AJ_CONTORNO:
+        radio_contorno_pon((uint8_t)((radio_contorno() + 1U) % (SPECTRUM_LINE_SMOOTH_MAX + 1U)));
+        break;
+    case AJ_CASCADA:
+        /* upstream's direction: towards faster, round from the fastest
+         * to the slowest (its wf_vel_siguiente()) */
+        radio_cascada_pon((uint8_t)((radio_cascada() + radio_cascada_n() - 1U) % radio_cascada_n()));
+        break;
     case AJ_TRAZA:
         spectrum_set_heatmap_trace_white(spectrum_get_heatmap_trace_white() ? 0U : 1U);
         break;
@@ -2046,9 +2108,13 @@ int menu_touch_down(uint16_t x, uint16_t y, int nuevo)
 
     if (s_open == MENU_AJUSTES && s_det != DET_NINGUNO) {
         h = ui_det_hit(x, y);
-        /* Only what is drawn: no presets and no LO/HI on these pages,
-         * and ui_det_hit() maps coordinates, not buttons (its comment). */
-        if (h != UID_HIT_MENOS && h != UID_HIT_MAS && h != UID_HIT_VOLVER) { return 1; }
+        /* Only what is drawn: no presets, and LO/HI on Escala's page only;
+         * ui_det_hit() maps coordinates, not buttons (its comment) - so on
+         * the others the footer's left half is VOLVER, as upstream
+         * normalises it (det_touch(), 30/09/2026). */
+        if (h == UID_HIT_ALT && !s_dst.alt) { h = UID_HIT_VOLVER; }
+        if (h != UID_HIT_MENOS && h != UID_HIT_MAS && h != UID_HIT_VOLVER
+            && h != UID_HIT_ALT) { return 1; }
         s_dst.pressed = h;
         ui_det_draw_one(&s_dst, h);
         s_pressed = h;
@@ -2112,7 +2178,14 @@ void menu_touch_up(void)
 
     if (s_open == MENU_AJUSTES && s_det != DET_NINGUNO) {
         s_dst.pressed = -1;
+        if (h == UID_HIT_ALT && !s_dst.alt) { h = UID_HIT_VOLVER; }
         if (h == UID_HIT_VOLVER) { det_close(); return; }
+        if (h == UID_HIT_ALT) {
+            s_esc_alto = (uint8_t)!s_esc_alto;
+            det_fmt();
+            ui_det_draw(&s_dst);        /* the title changes too */
+            return;
+        }
         ui_det_draw_one(&s_dst, h);
         det_add((h == UID_HIT_MAS) ? 1 : -1);
         return;
@@ -2294,6 +2367,13 @@ void menu_knob_press(void)
     if (s_open == MENU_NONE || s_open == MENU_TECLADO) { return; }
     if (s_open == MENU_HORA) { hora_knob_press(); return; }
     if (s_open == MENU_QTH)  { qth_knob_press(); return; }
+    if (s_open == MENU_AJUSTES && s_det == DET_ESCALA) {
+        /* upstream's: on Escala the knob's press is LO / HI */
+        s_esc_alto = (uint8_t)!s_esc_alto;
+        det_fmt();
+        ui_det_draw(&s_dst);
+        return;
+    }
     if (s_open == MENU_AJUSTES && s_det != DET_NINGUNO) { det_close(); return; }
     c = (s_open == MENU_PASO || s_open == MENU_INFO) ? s_grid.cursor : s_cfg.cursor;
     if (c < 0) { c = cursor_ini(); }

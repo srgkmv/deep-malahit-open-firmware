@@ -236,6 +236,9 @@ UPSTREAM_SOURCES += $(UPSTREAM_DIR)/gfx.c
 UPSTREAM_SOURCES += $(UPSTREAM_DIR)/idioma.c
 UPSTREAM_SOURCES += $(UPSTREAM_DIR)/spec_rotulos.c
 UPSTREAM_SOURCES += $(UPSTREAM_DIR)/spectrum.c
+# spec_agc.c  upstream's Autoescala (step 76): percentiles of the trace -> the
+#             dB window drawn
+UPSTREAM_SOURCES += $(UPSTREAM_DIR)/spec_agc.c
 #
 # THE SCREEN AROUND THE SPECTRUM - step 7's last three files.
 #

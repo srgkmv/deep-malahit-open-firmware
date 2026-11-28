@@ -2944,6 +2944,35 @@ Each step should end with something visible on the radio.
    on by itself. The owner watched one update from the settings: the
    "UPDATING" notice the whole 14 s, then "FIRMWARE UPDATED". The owner
    also tried step 74's long press by hand.
+76. **The spectrum page: Escala, Autoescala, Contorno, Cascada.**
+   *28/11/2026, from flash, item 5 of the review (the owner's), first
+   part*. Upstream's four (its main.c: the s_db_min/max pair drawn and the
+   _usr pair the knob and the FRAM own, s_spec_agc_enabled,
+   s_spec_smooth_passes, k_wf[]), on this port's frame. **Escala**:
+   upstream's detail page - the limit being moved in big figures, the
+   other under it, "Switch to LO / HI" and the knob's press changing
+   which, 2 dB a detent inside spec_agc.h's -30..135 dB with 10 apart;
+   turning it with the auto-scale on switches the auto-scale off and
+   takes over what is shown (upstream's rule). The default is this port's
+   fixed 40..130. **Autoescala**: upstream's `spec_agc.c` in place, fed
+   the trace; the dB axis redrawn only when its labels change (upstream's
+   spec_chrome_axis_changed()). **OFF by default here** where upstream's
+   is on: upstream's frame averages up to six FFTs, this one is one, and
+   in the auto-scale's 50 dB window a waterfall line's noise (+-8 dB)
+   lights up in speckles - seen on the radio; a slower waterfall softens
+   it. **Contorno**: upstream's spectrum_set_line_smooth(), 0-5.
+   **Cascada**: upstream's frames per line with the frames between AVERAGED,
+   and the 121 kB blit only when a line came down - at "Slow" the frame
+   rate rose from 23 to 31-35 fps between lines; four speeds, not
+   upstream's five - its "Very fast" is two lines from two halves of six
+   FFTs, and two equal lines here would stretch the picture, which
+   upstream refuses too. **Traza** moved to the Display page, upstream's
+   place, for the room. FRAM v4 bytes 54-58. `swd.sh flashon`: the
+   application written and the radio started without a power press (the
+   bootloader's "ENC1" mark written under reset). **On the radio**: every
+   cell read; the Scale page's "-" x5 (130 -> 120), LO/HI, the knob +5
+   (40 -> 50), trace, axis and waterfall on 50..120; the auto-scale with
+   a Slow waterfall; all put back (40 / 130, off, Fast).
    Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.

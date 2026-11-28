@@ -95,6 +95,7 @@
 #include "gfx2.h"         /* ../../User/gfx2.c  - upstream */
 #include "gfx2_font.h"
 #include "spectrum.h"    /* ../../User/spectrum.c - upstream */
+#include "spec_agc.h"    /* ../../User/spec_agc.c - upstream: Autoescala (step 76) */
 #include "rm68120_ili9488.h"   /* g_lcd_ciclos, and our panel backend */
 
 extern const gfx2_font_t font_ui_14b, font_ui_11, font_num_20;
@@ -5959,6 +5960,11 @@ static void bd_cartel(const char *titulo, const char *linea)
  */
 #define SETTINGS_LIVE       (RETUNE_TEST == 0)
 
+/* The spectrum page's values (step 76), defined with the page further
+ * down; declared here for settings_now(). */
+static float   s_db_min_usr, s_db_max_usr;
+static uint8_t s_autoesc, s_wf_vel;
+
 static settings_t s_set_saved;      /* what the FRAM holds, or the boot's */
 static settings_t s_set_seen;       /* the values a frame ago */
 static uint32_t   s_set_changed_at;
@@ -5986,6 +5992,9 @@ static int settings_same(const settings_t *a, const settings_t *b)
         && a->wfx_lpm == b->wfx_lpm
         && a->huso == b->huso && a->huso_medido == b->huso_medido
         && a->fref_hz == b->fref_hz && a->sam_margen == b->sam_margen
+        && a->aj_autoesc == b->aj_autoesc && a->aj_contorno == b->aj_contorno
+        && a->aj_cascada == b->aj_cascada && a->aj_esc_lo == b->aj_esc_lo
+        && a->aj_esc_hi == b->aj_esc_hi
         && memcmp(a->qth, b->qth, sizeof a->qth) == 0;
 }
 
@@ -6008,6 +6017,11 @@ static void settings_now(settings_t *out)
     out->huso_medido = hora_medido_byte();
     out->fref_hz    = msi001_fref_hz();                     /* step 73 */
     out->sam_margen = (uint8_t)(demod_am_sam_margen_idx() + 1U);
+    out->aj_autoesc  = (uint8_t)(s_autoesc ? 2U : 1U);              /* step 76 */
+    out->aj_contorno = (uint8_t)(spectrum_get_line_smooth() + 1U);
+    out->aj_cascada  = (uint8_t)(s_wf_vel + 1U);
+    out->aj_esc_lo   = (uint8_t)((int32_t)s_db_min_usr + 40);
+    out->aj_esc_hi   = (uint8_t)((int32_t)s_db_max_usr + 40);
     {
         /* the locator in force (src/qth.c), zeros past its end or none */
         const char *g = ft8_decoder_get_own_grid();
@@ -7848,6 +7862,124 @@ static void ui_paint_all(void)
 }
 
 /*
+ * THE SPECTRUM PAGE - step 76, 28/11/2026. Upstream's Escala, Autoescala,
+ * Contorno and Cascada (its main.c: s_db_min/s_db_max and their _usr
+ * pair, s_spec_agc_enabled, s_spec_smooth_passes, k_wf[] and s_wf_vel),
+ * on this port's frame.
+ *
+ * ESCALA: two pairs, upstream's lesson of 22/09/2026 - what is DRAWN
+ * (s_db_min/max, which the auto-scale moves every frame) and the
+ * person's own (_usr, which only the knob moves and the FRAM keeps).
+ * Turning the knob with the auto-scale on switches it off and the
+ * person's numbers become the ones on the screen: the knob means "I take
+ * over". Limits, gap and step are upstream's (spec_agc.h: -30..135 dB,
+ * 10 apart; 2 dB a detent); the default is the 40..130 this port drew
+ * fixed until now.
+ *
+ * AUTOESCALA: upstream's spec_agc.c in place - percentiles of the trace,
+ * a minimum span, a slow approach - fed with the trace as upstream feeds
+ * it. OFF by default here, where upstream's is on (its owner's choice,
+ * 01/09/2026, on its hardware): upstream's frame averages up to six FFTs,
+ * this one is ONE, so a waterfall line's noise spreads ~+-8 dB, and in
+ * the auto-scale's 50 dB window over the floor it lights up in speckles
+ * (seen on the radio, 28/11/2026). Off, the scale is the person's - this
+ * port's fixed 40..130 until now. With a slower waterfall (its frames
+ * averaged) the auto-scale looks better; the owner chooses.
+ *
+ * CONTORNO: upstream's spectrum_set_line_smooth(), 0..5 passes.
+ *
+ * CASCADA: upstream's frames-per-line, with the frames between two lines
+ * AVERAGED (its "camino de siempre"), and the 121 kB blit only when a
+ * line came down - a slow waterfall frees the bus for the trace. Not
+ * upstream's "Muy rapida": its two lines a frame are two halves of up to
+ * six FFTs; this frame has one, and two equal lines would stretch the
+ * picture, which upstream refuses to do too. So four: Fast = one line a
+ * frame (~23 a second here), then a half, a quarter, an eighth.
+ */
+#define ESC_STEP_DB     2.0f
+
+static float   s_db_min = UI_DB_MIN, s_db_max = UI_DB_MAX;
+static float   s_db_min_usr = UI_DB_MIN, s_db_max_usr = UI_DB_MAX;
+static uint8_t s_autoesc = 0U;
+static uint8_t s_wf_vel;            /* index in k_wf_vel[]; 0 = Fast */
+static uint8_t s_wf_frames;
+static uint8_t s_wf_forzar = 1U;    /* blit on the next frame shown */
+static float   s_wf_sum[PAN_SHOWN];
+
+static const struct { uint8_t div; texto_t nombre; } k_wf_vel[] = {
+    { 1U, T("Rápida", "Fast") },     { 2U, T("Media", "Medium") },
+    { 4U, T("Lenta", "Slow") },      { 8U, T("Muy lenta", "Very slow") }
+};
+#define WF_VEL_N ((uint8_t)(sizeof k_wf_vel / sizeof k_wf_vel[0]))
+
+void radio_escala(int16_t *lo, int16_t *hi)
+{
+    *lo = (int16_t)((s_db_min < 0.0f) ? (s_db_min - 0.5f) : (s_db_min + 0.5f));
+    *hi = (int16_t)((s_db_max < 0.0f) ? (s_db_max - 0.5f) : (s_db_max + 0.5f));
+}
+
+void radio_escala_mueve(uint8_t alto, int32_t d)
+{
+    if (s_autoesc) {
+        /* the knob takes over: what is shown, on the 2 dB grid */
+        s_autoesc = 0U;
+        s_db_min_usr = ESC_STEP_DB * (float)(int32_t)(s_db_min / ESC_STEP_DB);
+        s_db_max_usr = ESC_STEP_DB * (float)(int32_t)(s_db_max / ESC_STEP_DB);
+    }
+    if (alto) {
+        float v = s_db_max_usr + (float)d * ESC_STEP_DB;
+
+        if (v > SPEC_AGC_DB_CEIL) { v = SPEC_AGC_DB_CEIL; }
+        if (v < s_db_min_usr + SPEC_AGC_DB_MIN_GAP) { v = s_db_min_usr + SPEC_AGC_DB_MIN_GAP; }
+        s_db_max_usr = v;
+    } else {
+        float v = s_db_min_usr + (float)d * ESC_STEP_DB;
+
+        if (v < SPEC_AGC_DB_FLOOR) { v = SPEC_AGC_DB_FLOOR; }
+        if (v > s_db_max_usr - SPEC_AGC_DB_MIN_GAP) { v = s_db_max_usr - SPEC_AGC_DB_MIN_GAP; }
+        s_db_min_usr = v;
+    }
+    s_db_min = s_db_min_usr;
+    s_db_max = s_db_max_usr;
+}
+
+uint8_t radio_autoesc(void) { return s_autoesc; }
+
+void radio_autoesc_pon(uint8_t on)
+{
+    s_autoesc = on ? 1U : 0U;
+    if (!s_autoesc) { s_db_min = s_db_min_usr; s_db_max = s_db_max_usr; }
+}
+
+uint8_t radio_contorno(void) { return spectrum_get_line_smooth(); }
+void    radio_contorno_pon(uint8_t n) { spectrum_set_line_smooth(n); }
+
+uint8_t     radio_cascada(void) { return s_wf_vel; }
+uint8_t     radio_cascada_n(void) { return WF_VEL_N; }
+const char *radio_cascada_nombre(void) { return k_wf_vel[s_wf_vel].nombre[idioma()]; }
+
+void radio_cascada_pon(uint8_t i)
+{
+    s_wf_vel = (i < WF_VEL_N) ? i : 0U;
+    s_wf_frames = 0U;                   /* what was summed was the old speed's */
+}
+
+/* The dB axis follows what is drawn - upstream's spec_chrome_tick(): only
+ * when its labels would change. */
+static void escala_eje_sync(void)
+{
+    spec_chrome_t n = s_chrome;
+
+    n.db_min = s_db_min;
+    n.db_max = s_db_max;
+    if (spec_chrome_axis_changed(&s_chrome, &n)) {
+        s_chrome = n;
+        spec_chrome_draw_axis(&s_chrome);
+    }
+    s_chrome = n;
+}
+
+/*
  * One new waterfall row out of a finished spectrum.
  *
  * The trace is 440 px and the window shown is PAN_SHOWN = 448 bins, so
@@ -7857,17 +7989,33 @@ static void ui_paint_all(void)
  * picking the maximum of the bins a column covers would be better and
  * is a change to make once there is something to compare against.
  */
-static void ui_wf_push(const float *db, uint32_t bins)
+/* Since step 76: at the waterfall's speed - the frames between two
+ * lines averaged, upstream's way - and in the colours of the scale drawn
+ * at that moment. 1 if a line came down. */
+static uint8_t ui_wf_push(const float *db, uint32_t bins)
 {
     uint8_t *row = &s_wf[(uint32_t)s_wf_head * (uint32_t)SPC_TRACE_W];
+    float    inv, esc;
+    uint32_t b;
     int16_t  i;
 
+    if (bins > PAN_SHOWN) { bins = PAN_SHOWN; }
+    if (s_wf_frames == 0U) {
+        for (b = 0U; b < bins; b++) { s_wf_sum[b] = db[b]; }
+    } else {
+        for (b = 0U; b < bins; b++) { s_wf_sum[b] += db[b]; }
+    }
+    if (++s_wf_frames < k_wf_vel[s_wf_vel].div) { return 0U; }
+
+    inv = 1.0f / (float)s_wf_frames;
+    esc = spectrum_colormap_escala(s_db_min, s_db_max);
     for (i = 0; i < SPC_TRACE_W; i++) {
         uint32_t src = (uint32_t)((int32_t)i * (int32_t)bins) / SPC_TRACE_W;
-        row[i] = spectrum_colormap_index(db[src], UI_DB_MIN, UI_DB_MAX);
+        row[i] = spectrum_colormap_idx(s_wf_sum[src] * inv, s_db_min, esc);
     }
-
+    s_wf_frames = 0U;
     s_wf_head = (int16_t)((s_wf_head + 1) % SPC_WF_ROWS);
+    return 1U;
 }
 
 /*
@@ -9645,6 +9793,26 @@ int main(void)
         demod_am_sam_margen_set(k_sam_margen_hz[s_boot_set.sam_margen - 1U]);
     }
 
+    /* The spectrum page (step 76): each value range-checked on the way in,
+     * a bad one left at its default. */
+    if (s_boot_have) {
+        const settings_t *b = &s_boot_set;
+
+        if (b->aj_esc_lo != 0U && b->aj_esc_hi != 0U) {
+            float lo = (float)((int32_t)b->aj_esc_lo - 40), hi = (float)((int32_t)b->aj_esc_hi - 40);
+
+            if (lo >= SPEC_AGC_DB_FLOOR && hi <= SPEC_AGC_DB_CEIL && hi - lo >= SPEC_AGC_DB_MIN_GAP) {
+                s_db_min_usr = lo;
+                s_db_max_usr = hi;
+            }
+        }
+        radio_autoesc_pon((uint8_t)(b->aj_autoesc == 2U));      /* not stored: off */
+        if (b->aj_contorno >= 1U && b->aj_contorno <= SPECTRUM_LINE_SMOOTH_MAX + 1U) {
+            spectrum_set_line_smooth((uint8_t)(b->aj_contorno - 1U));
+        }
+        if (b->aj_cascada >= 1U && b->aj_cascada <= WF_VEL_N) { radio_cascada_pon((uint8_t)(b->aj_cascada - 1U)); }
+    }
+
     /* The SPI NOR flash (step 60), on the FRAM's bus and after it:
      * upstream's driver, the chip's identity and its volume. */
     nor_boot_report();
@@ -10608,6 +10776,8 @@ int main(void)
          * the menu's (src/menus.h) - but the waterfall keeps its rows,
          * so it is current the moment the menu closes. */
         traza_suaviza(&s_db[s_pan_lo]);
+        /* Autoescala (step 76): upstream feeds it the trace, so do we. */
+        if (s_autoesc) { spec_agc_step(s_db_traza, PAN_SHOWN, &s_db_min, &s_db_max); }
         if (guarda_pantalla_quieta()) {
             /* a screenshot being taken, or its notice: nothing drawn
              * (step 66) - the picture is of one moment */
@@ -10616,9 +10786,10 @@ int main(void)
              * the list for this window, and spectrum_draw()'s hook. The
              * window is the ruler's - s_chrome's centre and span. */
             rotulos_antes(s_chrome.center_hz, s_chrome.span_hz, s_tuned_hz);
+            escala_eje_sync();          /* the dB axis, if the scale moved its labels */
             spectrum_draw(s_db_traza, PAN_SHOWN,
                           SPC_TRACE_X, SPC_TRACE_Y, SPC_TRACE_W, SPC_TRACE_H,
-                          UI_DB_MIN, UI_DB_MAX, 0, 0U, 0, 0);
+                          s_db_min, s_db_max, 0, 0U, 0, 0);
             rotulos_despues();
         } else if (menu_open_id() == MENU_NONE) {
             digi_dibuja();              /* the scope and the text, step 42 */
@@ -10648,12 +10819,20 @@ int main(void)
          * wire and had to wait, which is the healthy case.
          */
         uint64_t w0 = board_cycles();
-        ui_wf_push(&s_db[s_pan_lo], PAN_SHOWN);
+        uint8_t  linea = ui_wf_push(&s_db[s_pan_lo], PAN_SHOWN);
+
+        /* The blit only when a line came down (step 76: a slow waterfall
+         * is a cheap frame), or the first frame the area is ours again. */
         if (menu_open_id() == MENU_NONE && !digi_en_pantalla()
             && !guarda_pantalla_quieta()) {
-            gfx2_wf_blit(SPC_TRACE_X, SPC_WF_Y, SPC_TRACE_W, SPC_WF_ROWS,
-                         s_wf, SPC_TRACE_W, s_wf_head,
-                         spectrum_colormap_lut());
+            if (linea || s_wf_forzar) {
+                gfx2_wf_blit(SPC_TRACE_X, SPC_WF_Y, SPC_TRACE_W, SPC_WF_ROWS,
+                             s_wf, SPC_TRACE_W, s_wf_head,
+                             spectrum_colormap_lut());
+                s_wf_forzar = 0U;
+            }
+        } else {
+            s_wf_forzar = 1U;
         }
         uint32_t wf_us = (uint32_t)(((board_cycles() - w0) * 1000000U)
                                     / clock_sysclk_hz);

@@ -22,6 +22,8 @@
 #   ./swd.sh flashsrst image.bin    write the application (make flash's
 #                                   build_flash/bringup.bin) - at 0x08020000
 #                                   since step 75, behind the bootloader;
+#                                   flashon: the same, and the radio starts
+#                                   by itself (no power press);
 #                                   flashboot cargador.bin writes that one at
 #                                   0x08000000, flashtodo <cargador> <app>
 #                                   both - to bank 1 over
@@ -89,6 +91,21 @@ case "${1-}" in
             -c "init" -c "reset halt" \
             -c "flash write_image erase $BIN $AT bin" \
             -c "verify_image $BIN $AT bin" \
+            -c "reset run" -c "exit"
+        ;;
+    flashon)
+        # flashsrst, and the radio comes up by itself (step 76): the
+        # bootloader's "switched on" mark in RTC BKP4 (src/carga_mapa.h,
+        # CARGA_MARCA_ON) written under reset - the RTC's clock and the
+        # backup domain's write access first - so no power press is needed.
+        BIN="${2:?usage: swd.sh flashon <bringup.bin>}"
+        [ "${ADAPTER:-stlink}" = ft2232d ] || { echo "flashon needs ADAPTER=ft2232d (NRST)" >&2; exit 1; }
+        run -c "reset_config srst_only srst_push_pull connect_assert_srst" \
+            -c "init" -c "reset halt" \
+            -c "flash write_image erase $BIN 0x08020000 bin" \
+            -c "verify_image $BIN 0x08020000 bin" \
+            -c "mmw 0x580244F4 0x10000 0" -c "mmw 0x58024800 0x100 0" \
+            -c "mww 0x58004060 0x31434E45" \
             -c "reset run" -c "exit"
         ;;
     flashtodo)

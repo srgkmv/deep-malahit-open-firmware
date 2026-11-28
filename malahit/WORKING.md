@@ -88,7 +88,8 @@ Bank 1 is now two images (`bringup/src/carga_mapa.h`):
 | 0x08000000, sector 0 | the bootloader, ~11 kB | `make cargador` -> `build_cargador/cargador.bin` | `swd.sh flashboot` |
 | 0x08020000, sectors 1-7 | the application, up to 896 kB, its header at +0x400 | `make flash` -> `build_flash/bringup.bin` (header filled by `tools/cabecera_port.py`) | `swd.sh flashsrst`, `dfu-util -s 0x08020000`, or UPDATE.BIN |
 
-    ADAPTER=ft2232d ../tools/swd.sh flashsrst build_flash/bringup.bin      # the application
+    ADAPTER=ft2232d ../tools/swd.sh flashon build_flash/bringup.bin        # the application, radio on by itself (step 76)
+    ADAPTER=ft2232d ../tools/swd.sh flashsrst build_flash/bringup.bin      # the application, then a power press
     ADAPTER=ft2232d ../tools/swd.sh flashboot build_cargador/cargador.bin  # the bootloader
     ADAPTER=ft2232d ../tools/swd.sh flashtodo build_cargador/cargador.bin build_flash/bringup.bin
     dfu-util -a 0 -s 0x08020000:leave -D build_flash/bringup.bin            # over ROM DFU
