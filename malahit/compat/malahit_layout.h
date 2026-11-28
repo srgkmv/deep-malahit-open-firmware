@@ -188,6 +188,9 @@
  * 46; past 54 gfx2_text_in() cuts on the right. The window is 342..399,
  * clear of MEM (406). The host render has no SAM: it keeps the constant.
  */
+/* The speaker's MUTED chip first, at the right end of the status band
+ * (step 78): left of JMP, upstream's place, there is no room at 480 px. */
+#define UI_TOP_SPK_PRIMERO  1
 #define UI_TOP_RDS_X2_LLENO (UI_TOP_MEM_X - 6)
 #define UI_TOP_RDS_X2_SAM   (UI_TOP_SAM_RX - 2)
 #ifdef MALAHIT_RDS_X2_VIVO

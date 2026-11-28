@@ -251,6 +251,11 @@ and each is recorded here so the divergence is never a surprise:
   `User/spi_flash.c` and `User/idioma.c` in the bootloader
   (`bringup/cargador/`, this port's own, with `src/actualiza.c`).
 
+- Step 78, 29/11/2026 (the speaker): `User/ui_top.c` - the MUTED chip
+  first in the status band's row under `#ifdef UI_TOP_SPK_PRIMERO`
+  (`compat/malahit_layout.h`), last as upstream has it otherwise. **The
+  DEEPSDR's ui_top.c identical after preprocessing** without the macro.
+
 - Step 66, 27/11/2026 (pictures to the disk): `User/bmp.c` compiled in
   place, unmodified; upstream main.c's saving (`gsv_*`, and the calls in
   `sstv_poll()`/`fax_poll()`) rewritten in `src/guarda.c` over it and

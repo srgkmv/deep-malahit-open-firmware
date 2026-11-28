@@ -4978,6 +4978,11 @@ static uint8_t rf_autorange(void)
 #include "rotulos.h"
 #include "digi_mapa.h"     /* src/ - the map, step 64 */
 #include "guarda.h"        /* src/ - pictures to the disk, step 66 */
+
+/* Reposo (step 78): the screen asleep - nothing drawn, as during a
+ * screenshot. pantalla_muda() is the question every drawing site asks. */
+static uint8_t s_dormida;
+static int pantalla_muda(void) { return guarda_pantalla_quieta() || s_dormida; }
 #include "recoloca.h"      /* src/ - a saved WEFAX chart re-aligned (step 71) */
 #include "info.h"          /* src/ - the Information screen (step 72) */
 #include "mando_mapa.h"    /* ../../User - the knob on the map */
@@ -5965,6 +5970,9 @@ static void bd_cartel(const char *titulo, const char *linea)
 static float   s_db_min_usr, s_db_max_usr;
 static uint8_t s_autoesc, s_wf_vel;
 static uint8_t s_zoom;               /* step 77 */
+static uint8_t s_wf_forzar;          /* the waterfall's next blit, step 76 */
+static uint8_t s_altavoz_guardado(void);     /* step 78, defined with their page */
+static uint8_t s_rds_ver_guardado(void);
 
 static settings_t s_set_saved;      /* what the FRAM holds, or the boot's */
 static settings_t s_set_seen;       /* the values a frame ago */
@@ -5996,6 +6004,8 @@ static int settings_same(const settings_t *a, const settings_t *b)
         && a->aj_autoesc == b->aj_autoesc && a->aj_contorno == b->aj_contorno
         && a->aj_cascada == b->aj_cascada && a->aj_esc_lo == b->aj_esc_lo
         && a->aj_esc_hi == b->aj_esc_hi && a->aj_zoom == b->aj_zoom
+        && a->aj_altavoz == b->aj_altavoz && a->aj_mando == b->aj_mando
+        && a->aj_ifbw == b->aj_ifbw && a->aj_rds == b->aj_rds
         && memcmp(a->qth, b->qth, sizeof a->qth) == 0;
 }
 
@@ -6024,6 +6034,10 @@ static void settings_now(settings_t *out)
     out->aj_esc_lo   = (uint8_t)((int32_t)s_db_min_usr + 40);
     out->aj_esc_hi   = (uint8_t)((int32_t)s_db_max_usr + 40);
     out->aj_zoom     = (uint8_t)(s_zoom + 1U);                     /* step 77 */
+    out->aj_altavoz  = (uint8_t)(s_altavoz_guardado() ? 2U : 1U);     /* step 78 */
+    out->aj_mando    = (uint8_t)(encoder_invertido() ? 2U : 1U);
+    out->aj_ifbw     = (uint8_t)((demod_am_get_wfm_ifbw() == WFM_IFBW_NARROW) ? 2U : 1U);
+    out->aj_rds      = (uint8_t)(s_rds_ver_guardado() ? 2U : 1U);
     {
         /* the locator in force (src/qth.c), zeros past its end or none */
         const char *g = ft8_decoder_get_own_grid();
@@ -6277,9 +6291,11 @@ static void rds_marq_sync(void)
 /* Once a pass of the loop - a frame, ~45 ms, where upstream's is 40 ms -
  * in WFM: the strip is repainted only when its text changed or it has to
  * scroll, and only the strip (ui_top_draw_rds(), its own band). */
+static uint8_t s_rds_ver = 1U;          /* step 78: RDS shown (Settings > Digital) */
+
 static void rds_marq_poll(void)
 {
-    if (!rds_activo() || demod_am_get_mode() != DEMOD_MODE_WFM) { return; }
+    if (!rds_activo() || !s_rds_ver || demod_am_get_mode() != DEMOD_MODE_WFM) { return; }
 
     rds_marq_sync();
     if (strcmp(s_rds_txt, s_rds_txt_ant) == 0 && strcmp(s_rds_nom, s_rds_nom_ant) == 0
@@ -7246,6 +7262,93 @@ void radio_actualiza(uint32_t paso)
     RTC->BKP4R = CARGA_MARCA_UPD;
     __DSB();
     NVIC_SystemReset();
+}
+
+/*
+ * REPOSO, ALTAVOZ, MANDO, FILTRO FM, RDS - step 78, 29/11/2026. Upstream's
+ * five (its main.c: screen_sleep_enter()/screen_wake(), the speaker PA,
+ * encoder_invertido_pon(), demod_am_set_wfm_ifbw(), rds_conmutar()):
+ *
+ * REPOSO, an action and not a timer, upstream's: the menu closed, the
+ * panel black, the backlight off, and from then nothing drawn
+ * (pantalla_muda()) and the touch not asked - the radio plays on, it was
+ * never this loop's. Only a SHORT press of the big knob wakes it; its
+ * turns and its long press are thrown away. The small knob keeps the
+ * volume (upstream has one knob); what it draws goes nowhere. Awake: the
+ * whole screen painted again, upstream's.
+ *
+ * ALTAVOZ: PE1, the speaker amplifier's supply (board.c); the headphones
+ * are the codec's and play on. The status band's "MUTED" chip is
+ * upstream's - see top_sync_chips() for where it fits here.
+ *
+ * MANDO: upstream's encoder_invertido_pon(), the big knob's.
+ *
+ * FILTRO FM: upstream's, with its short mute in WFM (the two biquads in
+ * or out of the discriminator's path are a phase jump).
+ *
+ * RDS: NOT upstream's rds_stop(). Upstream's demod_am.c hands the WFM
+ * multiplex to rds_feed() only while RDS is on, and this port's stereo
+ * decoder takes it from there (demod.c, __wrap_rds_feed()) - stopping
+ * RDS would stop the stereo. So "off" here is what the person sees: no
+ * station name or text in the header, and no clock from RDS (hora.c);
+ * the decoder keeps running underneath.
+ */
+static uint8_t s_altavoz = 1U;
+
+void radio_reposo(void)
+{
+    if (menu_open_id() != MENU_NONE) { menu_close(); }
+    rm68120_fill_screen(0U);            /* one write: the panel black */
+    backlight_sleep();
+    s_dormida = 1U;
+    console_printf("  screen: asleep (press the big knob to wake)\n");
+}
+
+static void despierta(void)
+{
+    backlight_wake();
+    s_dormida = 0U;
+    s_wf_forzar = 1U;
+    radio_repaint_all();                /* everything was frozen: all of it */
+    console_printf("  screen: awake\n");
+}
+
+uint8_t radio_altavoz(void) { return s_altavoz; }
+static uint8_t s_altavoz_guardado(void) { return s_altavoz; }
+static uint8_t s_rds_ver_guardado(void) { return s_rds_ver; }
+
+void radio_altavoz_pon(uint8_t on)
+{
+    s_altavoz = on ? 1U : 0U;
+    GPIOE->BSRR = s_altavoz ? (1UL << 1U) : (1UL << (1U + 16U));
+    s_top.spk_muted = (uint8_t)!s_altavoz;
+    if (!pantalla_muda()) { ui_top_draw_status(&s_top); }
+    console_printf("  speaker %s\n", s_altavoz ? "on" : "MUTED (headphones only)");
+}
+
+uint8_t radio_mando(void) { return encoder_invertido(); }
+void    radio_mando_pon(uint8_t rev) { encoder_invertido_pon(rev ? 1U : 0U); }
+
+uint8_t radio_ifbw_estrecho(void) { return (uint8_t)(demod_am_get_wfm_ifbw() == WFM_IFBW_NARROW); }
+
+void radio_ifbw_pon(uint8_t estrecho)
+{
+    if (demod_am_get_mode() == DEMOD_MODE_WFM) { demod_wfm_mute_corto(); }
+    demod_am_set_wfm_ifbw(estrecho ? WFM_IFBW_NARROW : WFM_IFBW_WIDE);
+}
+
+uint8_t radio_rds_ver(void) { return s_rds_ver; }
+
+void radio_rds_ver_pon(uint8_t on)
+{
+    s_rds_ver = on ? 1U : 0U;
+    s_rds_nom_ant[0] = '\1';            /* drawn again from scratch when on */
+    s_rds_txt_ant[0] = '\1';
+    if (!s_rds_ver && demod_am_get_mode() == DEMOD_MODE_WFM) {
+        s_top.rds = 0;
+        s_top.rds_nombre = 0;
+        if (!pantalla_muda()) { ui_top_draw_rds(&s_top); }
+    }
 }
 
 /*
@@ -8846,7 +8949,7 @@ void radio_guarda_ajustes_ya(void)
 void radio_mem_chip(const char *num)
 {
     s_top.mem_scan = num;
-    if (!guarda_pantalla_quieta()) { ui_top_draw_mem(&s_top); }
+    if (!pantalla_muda()) { ui_top_draw_mem(&s_top); }
 }
 
 /*
@@ -9266,6 +9369,8 @@ static void ui_touch(void)
             /* What upstream does with them (its ui_top tap handling). */
             if (h == UI_TOP_HIT_AGC) { agc_cycle(); return; }
             if (h == UI_TOP_HIT_BW)  { bw_cycle();  return; }
+            /* upstream's: the MUTED chip's tap gives the speaker back (step 78) */
+            if (h == UI_TOP_HIT_SPK) { radio_altavoz_pon((uint8_t)!s_altavoz); return; }
             /* JMP (step 62): upstream's jmp_conmutar() - not without a
              * database, and the chip says which it is. */
             if (h == UI_TOP_HIT_JMP) {
@@ -10525,6 +10630,18 @@ int main(void)
     if (s_boot_have && s_boot_set.has_aj) {
         menu_ajustes_apply_radio(&s_boot_set);
     }
+    /* Step 78's four, from a version-5 record (0 = not stored: the default
+     * stays). The speaker before the codec comes off mute, below. */
+    if (s_boot_have) {
+        if (s_boot_set.aj_mando == 2U) { encoder_invertido_pon(1U); }
+        if (s_boot_set.aj_ifbw == 2U)  { demod_am_set_wfm_ifbw(WFM_IFBW_NARROW); }
+        if (s_boot_set.aj_rds == 1U)   { s_rds_ver = 0U; }
+        if (s_boot_set.aj_altavoz == 1U) {
+            s_altavoz = 0U;
+            GPIOE->BSRR = (1UL << (1U + 16U));
+            s_top.spk_muted = 1U;
+        }
+    }
     console_printf("Ajustes   : %s - tema %s, AGC %s, BW %s, squelch %d dB, "
                    "NR %u, suavizado %d %%%s\n",
                    (s_boot_have && s_boot_set.has_aj) ? "from the FRAM"
@@ -10672,6 +10789,8 @@ int main(void)
          */
         int32_t detents = encoder_take_delta();
 
+        if (s_dormida) { detents = 0; }    /* asleep: a turn is thrown away (step 78) */
+
         if (detents != 0 && menu_open_id() != MENU_NONE) {
             menu_knob(detents);             /* the menu's cursor, not the dial */
         } else if (detents != 0 && recoloca_mando(detents)) {
@@ -10726,7 +10845,7 @@ int main(void)
         recoloca_poll();                /* a saved chart re-aligned (step 71) */
         menu_info_poll();               /* the Information screen's live rows (step 72) */
         menu_ajustes_poll();            /* Calibrar PPM's live cell (step 73) */
-        if (!guarda_pantalla_quieta()) {
+        if (!pantalla_muda()) {
             rds_marq_poll();            /* the header's RDS strip, in WFM */
             sam_ui_poll();              /* SAM's PPM, and the strip's edge (step 73) */
             emis_poll();                /* and outside it, who is on the dial (step 62) */
@@ -10756,7 +10875,12 @@ int main(void)
          * "hold and turn" gesture does not ALSO change the step on
          * release, which is the thing the gesture was adjusting.
          */
-        if (menu_open_id() != MENU_NONE && encoder_take_press()) {
+        if (s_dormida) {
+            /* Upstream's: only a SHORT press wakes; the long one is
+             * thrown away, as the turns above (step 78). */
+            (void)encoder_take_long_press();
+            if (encoder_take_press()) { despierta(); }
+        } else if (menu_open_id() != MENU_NONE && encoder_take_press()) {
             menu_knob_press();              /* choose what the cursor is on */
         } else if (encoder_take_press()) {
             s_press_n++;
@@ -10936,8 +11060,8 @@ int main(void)
         traza_suaviza(ventana);
         /* Autoescala (step 76): upstream feeds it the trace, so do we. */
         if (s_autoesc) { spec_agc_step(s_db_traza, PAN_SHOWN, &s_db_min, &s_db_max); }
-        if (guarda_pantalla_quieta()) {
-            /* a screenshot being taken, or its notice: nothing drawn
+        if (pantalla_muda()) {
+            /* a screenshot being taken (or the screen asleep, step 78), or its notice: nothing drawn
              * (step 66) - the picture is of one moment */
         } else if (menu_open_id() == MENU_NONE && !digi_en_pantalla()) {
             /* The stations' names over the trace (step 61, rotulos.c):
@@ -10982,7 +11106,7 @@ int main(void)
         /* The blit only when a line came down (step 76: a slow waterfall
          * is a cheap frame), or the first frame the area is ours again. */
         if (menu_open_id() == MENU_NONE && !digi_en_pantalla()
-            && !guarda_pantalla_quieta()) {
+            && !pantalla_muda()) {
             if (linea || s_wf_forzar) {
                 gfx2_wf_blit(SPC_TRACE_X, SPC_WF_Y, SPC_TRACE_W, SPC_WF_ROWS,
                              s_wf, SPC_TRACE_W, s_wf_head,
@@ -11111,7 +11235,7 @@ int main(void)
 
         ui_s_units(pk.db, &s_top.s_units, &s_top.over_db);
         s_top.dbm = (int16_t)pk.db;     /* with dbm_valid 0: not shown */
-        if (!guarda_pantalla_quieta()) { ui_top_draw_smeter(&s_top); }
+        if (!pantalla_muda()) { ui_top_draw_smeter(&s_top); }
 
         /*
          * The clock corner, once a second, which is as often as a
@@ -11125,13 +11249,15 @@ int main(void)
             rtc_hw_poll();              /* the crystal's start, step 56 */
             ui_fmt_reloj(s_clock_txt);
             s_top.batt_pct = adc_bat_pct();
-            if (!guarda_pantalla_quieta()) {
+            if (!pantalla_muda()) {
                 ui_top_draw_hora(&s_top);
                 menu_hora_tic();
             }
         }
 
-        ui_touch();
+        /* Asleep, the touch is not asked (upstream's: only the knob's
+         * press wakes - step 78). */
+        if (!s_dormida) { ui_touch(); }
 
         /*
          * THE A/B TEST, which is upstream's and is the only honest way

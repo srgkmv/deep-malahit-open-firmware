@@ -4,7 +4,26 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
-## START HERE — 29/11/2026, ~00:35: step 77 (Zoom) IN FLASH, committed and pushed
+## START HERE — 29/11/2026, ~01:00: step 78 (Reposo, Altavoz, Mando, Filtro FM, RDS; FRAM v5) IN FLASH, committed and pushed
+
+Step 77 pushed (132af9a). Step 78 - `PORTING.md` 78 - in flash (608 960
+bytes, CRC-32 34FABA14, step 78, the working tree's), benched over SWD
+and with `hackrf_gen.py rds`; the radio left in USB 7878.1 kHz, speaker
+on, knob normal, RDS on, FM filter 96 kHz, the HackRF off.
+
+**FRAM: version 5 now** (128-byte slots at 0x5C00, bytes 64-123 free).
+
+**`hackrf_gen.py rds` SETS THE RADIO'S CLOCK** from its CT groups: give
+it `--start HH:MM` (UTC, the next minute or two) and start the transfer
+`--lead` seconds before that minute - or the radio jumps. Step 69's bench
+did not, and the clock ran 88.5 s fast from 28/11 ~16:04 until this step
+found it (`tools/rtc_desvio.tcl`) and `tools/hora_pc.sh` put it back
+(-2 ms). Check the clock after any RDS bench.
+
+Item 5's parts left: (4) Analizador and NCO; (5) CW pitch, speed,
+auto-lock; (6) the OVR chip, the ATT chip's tap, RF AGC.
+
+## 29/11/2026, ~00:35: step 77 (Zoom) IN FLASH, committed and pushed
 
 Step 76 pushed (7f742d7). Step 77 - `PORTING.md` 77: Zoom 1-8x by a
 long FFT of the capture (not upstream's decimators - why in PORTING) - in
@@ -173,19 +192,19 @@ For a closed radio this matters.
 from a SAM lock on an AM carrier); NCO
 tuning (setting + header chip: tune inside the I/Q band without moving
 the LO); RF AGC and Gain (upstream's PGA; here manual ATT and preamp);
-the ATT chip's tap; Altavoz + the SPK chip (speaker amp off); the OVR
-chip; Filtro FM (WFM IF 80/96 kHz); RDS on/off (always on here).
+the ATT chip's tap; ~~Altavoz + the SPK chip (speaker amp off)~~; the OVR
+chip; ~~Filtro FM (WFM IF 80/96 kHz); RDS on/off~~ (done, step 78).
 
 **Spectrum and screen**: ~~Zoom 1-8x~~ (done, step 77); ~~Escala (dB range) and Autoescala;
 Contorno (line smoothing passes); Cascada (waterfall speed, 5 steps)~~
 (done, step 76);
-Analizador (the audio spectrum at 2400..150 Hz instead of RF); Reposo
-(screen sleep).
+Analizador (the audio spectrum at 2400..150 Hz instead of RF); ~~Reposo
+(screen sleep)~~ (done, step 78).
 
 **Controls**: ~~the big knob's LONG PRESS~~ (done, step 74) - upstream's "get me out": knob
 back to tuning, menu closed, a full-panel digital mode switched off (the
-way out with a dead touch); here "nothing bound to it yet". Mando
-(reversed knob).
+way out with a dead touch); here "nothing bound to it yet". ~~Mando
+(reversed knob)~~ (done, step 78).
 
 **Digital**: CW pitch, CW speed, CW auto-lock (here only the measured
 wpm is shown). RTTY shift/baud are header buttons here, inversion is

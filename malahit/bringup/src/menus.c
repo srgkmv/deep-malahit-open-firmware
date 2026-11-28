@@ -366,7 +366,8 @@ typedef enum {
     AJ_SUAV, AJ_PUENTE, AJ_TRAZA,
     AJ_IDIOMA, AJ_BRILLO, AJ_ESTEREO,
     AJ_HORA, AJ_QTH, AJ_USB, AJ_BD, AJ_INFO, AJ_CAL_PPM, AJ_ACTUALIZA,
-    AJ_ESCALA, AJ_AUTOESC, AJ_CONTORNO, AJ_CASCADA, AJ_ZOOM
+    AJ_ESCALA, AJ_AUTOESC, AJ_CONTORNO, AJ_CASCADA, AJ_ZOOM,
+    AJ_REPOSO, AJ_ALTAVOZ, AJ_MANDO, AJ_IFBW, AJ_RDS
 } aj_id_t;
 
 /*
@@ -408,6 +409,9 @@ static const struct { texto_t nombre; uint8_t pag; uint8_t id; } k_aj[] = {
     { T("Volumen", "Volume"),          AJ_PAG_PANTALLA, AJ_VOL    },
     { T("Brillo", "Brightness"),       AJ_PAG_PANTALLA, AJ_BRILLO },   /* upstream's: after Volumen */
     { T("BD en espectro", "DB on spectrum"), AJ_PAG_PANTALLA, AJ_BD }, /* upstream's, step 61 (rotulos.c) */
+    /* upstream's, on its Equipo page; here the Device page is full (its nine
+     * plus this port's USB disk and Update), and it is the screen's (step 78) */
+    { T("Reposo", "Sleep"),            AJ_PAG_PANTALLA, AJ_REPOSO },
     /* upstream's Espectro page, in its order (step 76; Zoom, Analizador
      * and NCO to come) */
     { T("Escala", "Scale"),            AJ_PAG_ESPECTRO, AJ_ESCALA },
@@ -417,8 +421,13 @@ static const struct { texto_t nombre; uint8_t pag; uint8_t id; } k_aj[] = {
     { T("Contorno", "Contour"),        AJ_PAG_ESPECTRO, AJ_CONTORNO },
     { T("Puente", "Bridge"),           AJ_PAG_ESPECTRO, AJ_PUENTE },
     { T("Cascada", "Waterfall"),       AJ_PAG_ESPECTRO, AJ_CASCADA },
+    { T("RDS", "RDS"),                 AJ_PAG_DIGITAL,  AJ_RDS    },   /* upstream's, step 78: before the clock */
     { T("Hora por radio", "Radio clock"), AJ_PAG_DIGITAL, AJ_HORA },  /* upstream's, step 56 */
+    /* upstream's order (step 78): Altavoz, Filtro FM, QTH, Mando, Idioma */
+    { T("Altavoz", "Speaker"),         AJ_PAG_EQUIPO,   AJ_ALTAVOZ },
+    { T("Filtro FM", "FM filter"),     AJ_PAG_EQUIPO,   AJ_IFBW   },
     { T("QTH", "QTH"),                 AJ_PAG_EQUIPO,   AJ_QTH    },   /* upstream's, step 57: before Idioma */
+    { T("Mando", "Knob"),              AJ_PAG_EQUIPO,   AJ_MANDO  },
     { T("Idioma", "Language"),         AJ_PAG_EQUIPO,   AJ_IDIOMA },
     /* this port's own (step 60): upstream's USB disk is in its
      * bootloader; here a tap switches it on and off (usbdisco.h). Not
@@ -627,6 +636,12 @@ static const char *aj_valor(uint8_t id)
         static const char *const k_z[4] = { "1x", "2x", "4x", "8x" };   /* upstream's */
         return k_z[radio_zoom() & 3U];
     }
+    /* upstream's words (its ajuste_valor()) */
+    case AJ_REPOSO:  return "";                 /* an action: it sleeps */
+    case AJ_ALTAVOZ: return radio_altavoz() ? tr("Activo", "On") : tr("Mudo", "Muted");
+    case AJ_MANDO:   return radio_mando() ? tr("Invertido", "Reversed") : tr("Normal", "Normal");
+    case AJ_IFBW:    return radio_ifbw_estrecho() ? "80 kHz" : "96 kHz";
+    case AJ_RDS:     return radio_rds_ver() ? tr("Activo", "On") : tr("Apagado", "Off");
     case AJ_USB:
         return !usbdisco_activo() ? tr("Apagado", "Off")
              : usbdisco_con_pc()  ? tr("Con el PC", "PC")
@@ -892,6 +907,15 @@ static void aj_toca(uint8_t id)
     case AJ_ESCALA:   det_open(DET_ESCALA); return;
     case AJ_AUTOESC:  radio_autoesc_pon((uint8_t)!radio_autoesc()); break;
     case AJ_ZOOM:     radio_zoom_pon((uint8_t)((radio_zoom() + 1U) & 3U)); break;   /* upstream's 1-2-4-8-1 */
+    case AJ_REPOSO:
+        s_det = DET_NINGUNO;
+        s_pressed = -1;
+        radio_reposo();                 /* closes the menu itself */
+        return;
+    case AJ_ALTAVOZ:  radio_altavoz_pon((uint8_t)!radio_altavoz()); break;
+    case AJ_MANDO:    radio_mando_pon((uint8_t)!radio_mando()); break;
+    case AJ_IFBW:     radio_ifbw_pon((uint8_t)!radio_ifbw_estrecho()); break;
+    case AJ_RDS:      radio_rds_ver_pon((uint8_t)!radio_rds_ver()); break;
     case AJ_CONTORNO:
         radio_contorno_pon((uint8_t)((radio_contorno() + 1U) % (SPECTRUM_LINE_SMOOTH_MAX + 1U)));
         break;
@@ -2262,7 +2286,7 @@ static void elige(int8_t h)
         int8_t  cur = s_cfg.cursor;
 
         aj_toca(id);
-        if (id == AJ_TEMA || id == AJ_IDIOMA || id == AJ_HORA || id == AJ_QTH
+        if (id == AJ_TEMA || id == AJ_IDIOMA || id == AJ_HORA || id == AJ_QTH || id == AJ_REPOSO
             || id == AJ_INFO || s_det != DET_NINGUNO) { return; }  /* drawn already */
         s_cfg.cel[h].valor = aj_valor(id);
         s_cfg.cursor = cur;

@@ -968,7 +968,8 @@ void hora_rds_poll(void)
     rds_info_t in;
     int16_t mins;
 
-    if (!rds_activo() || demod_am_get_mode() != DEMOD_MODE_WFM) { return; }
+    /* RDS "off" in Settings > Digital (step 78): no clock from it either */
+    if (!rds_activo() || !radio_rds_ver() || demod_am_get_mode() != DEMOD_MODE_WFM) { return; }
     rds_info(&in);
     if (!in.tiene_hora || in.hora_seq == s_rds_seq_ant) { return; }
     s_rds_seq_ant = in.hora_seq;

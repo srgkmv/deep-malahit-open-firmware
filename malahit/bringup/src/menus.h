@@ -145,6 +145,18 @@ void        radio_cascada_pon(uint8_t i);
  * finger's Hz per pixel follow. */
 uint8_t     radio_zoom(void);
 void        radio_zoom_pon(uint8_t z);
+/* Step 78: Reposo (the screen asleep until the big knob's press), the
+ * speaker, the big knob reversed, WFM's IF filter (1 = 80 kHz), RDS
+ * shown (off: no name, no text, no clock from it - see main.c). */
+void        radio_reposo(void);
+uint8_t     radio_altavoz(void);
+void        radio_altavoz_pon(uint8_t on);
+uint8_t     radio_mando(void);
+void        radio_mando_pon(uint8_t rev);
+uint8_t     radio_ifbw_estrecho(void);
+void        radio_ifbw_pon(uint8_t estrecho);
+uint8_t     radio_rds_ver(void);
+void        radio_rds_ver_pon(uint8_t on);
 void        radio_actualiza(uint32_t paso);     /* returns only if the PC has the disk */
 void        menu_actualiza_olvida(void);
 

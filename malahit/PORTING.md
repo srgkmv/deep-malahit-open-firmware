@@ -2997,6 +2997,38 @@ Each step should end with something visible on the radio.
    level, the noise lower at 8x; a tap on it at 8x "on the signal,
    7 879 951 Hz"; the cell 8x -> 1x by a tap. ~2 ms more a frame at 8x,
    24-26 fps as before.
+78. **Reposo, Altavoz, Mando, Filtro FM, RDS - and the settings record's
+   version 5.** *29/11/2026, from flash, item 5 of the review, third
+   part*. **FRAM version 5** first (settings.c): version 4's 60 bytes as
+   they are plus 64 more, 128-byte slots at 0x5C00; loaded first, version
+   4 read when there is none, the first save writes 5 (checked: a v4
+   record read at boot, the first change saved as v5 seq 640, the next
+   boot "record version 5, at 0x5c00"). **Reposo**, upstream's action
+   (screen_sleep_enter()): the panel black, the backlight off, nothing
+   drawn (every drawing gate asks pantalla_muda(): a screenshot or the
+   sleep), the touch not asked; only a short press of the big knob wakes,
+   its turns and long press thrown away; the small knob keeps the volume.
+   On the Display page: Device holds upstream's nine plus this port's USB
+   disk and Update. **Altavoz**: PE1, the speaker amplifier's supply;
+   upstream's MUTED chip, which a 480 px status band has no room for left
+   of JMP - so here it comes FIRST (User/ui_top.c `UI_TOP_SPK_PRIMERO`,
+   upstream's order by default) and the leftmost chips give way while it
+   shows; its tap gives the speaker back. **Mando**: upstream's
+   encoder_invertido_pon(). **Filtro FM**: upstream's, with its short WFM
+   mute. **RDS**: NOT upstream's rds_stop() - upstream's demod_am.c feeds
+   rds_feed() only while RDS runs, and this port's stereo decoder takes
+   the multiplex from there (`__wrap_rds_feed`): "off" hides the name and
+   the text and takes no clock from RDS (hora.c), the decoder runs on.
+   **On the radio**: the Device page's nine; Speaker muted -> MUTED at the
+   right end, kept across a reset, its tap -> on; Sleep -> the panel all
+   black, a knob turn ignored (dial unchanged), a short press -> awake,
+   all repainted, the step unchanged; Knob reversed -> a detent "up" took
+   the dial 100 kHz down; with `hackrf_gen.py rds` at 99.0 MHz "MALAHIT"
+   and "WFM ST", RDS off -> the name gone and "WFM ST" kept, on -> back;
+   the FM filter both ways. **The radio clock was found 88.5 s fast**:
+   step 69's RDS bench (28/11 ~16:04) sent the generator's CT unaligned
+   and the radio took it ("rds: reloj puesto en hora (grupo limpio), 14:06
+   UTC") - not this step's; `tools/hora_pc.sh` put it back (-2 ms).
    Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.

@@ -218,16 +218,58 @@ typedef struct {
     uint8_t  esc_lo;        /* dB + 40; 0 = written before it */
     uint8_t  esc_hi;
     uint8_t  zoom;          /* step 77: 0..3 + 1; 0 = written before it */
+} cuerpo_t;                              /* bytes 0-59: the v4 layout, also v5's */
+
+typedef struct {
+    cuerpo_t c;
     uint32_t crc;
 } rec4_t;
 
+/*
+ * VERSION 5 - step 78, 29/11/2026. Version 4's 64 bytes were full (byte
+ * 59, the zoom). Version 5 is version 4's first 60 bytes as they are -
+ * the same field at the same offset, so both are read and written by the
+ * same two functions (cuerpo_de(), cuerpo_a()) - and 64 more, in 128-byte
+ * slots at a new place, 0x5C00 (after MEM.CSV's FRAM copy at 0x4200-0x5BFF,
+ * before the factory's 0x7000). Loaded first; with no valid version 5 the
+ * version 4 slots are read as before (and before them versions 1-3), and
+ * the first save writes version 5, the sequence carried on. Older firmware
+ * keeps finding its version 4, stale (the owner's rule allows it).
+ *
+ *  0..59  version 4's bytes 0-59, with the magic "MLH5" and version 5
+ *  60  Altavoz: 1 muted, 2 on; 0 = not stored (on)
+ *  61  Mando: 1 normal, 2 reversed; 0 = not stored (normal)
+ *  62  Filtro FM (WFM's IF): 1 = 96 kHz, 2 = 80 kHz; 0 = not stored (96)
+ *  63  RDS: 1 off, 2 on; 0 = not stored (on)
+ *  64..123  zero - room: a field added there reads 0 from a record
+ *           written before it, so 0 must mean "not stored"
+ *  124 CRC-32 of bytes 0-123
+ */
+#define V5_ADDR     0x5C00U
+#define V5_BYTES    128U
+#define V5_MAGIC    0x35484C4DU         /* "MLH5" */
+#define V5_VERSION  5U
+
+typedef struct {
+    cuerpo_t c;
+    uint8_t  altavoz;
+    uint8_t  mando;
+    uint8_t  ifbw;
+    uint8_t  rds;
+    uint8_t  rsv[60];
+    uint32_t crc;
+} rec5_t;
+
 _Static_assert(sizeof(rec4_t) == V4_BYTES, "a version-4 slot is 64 bytes");
-_Static_assert(offsetof(rec4_t, esc_hi) == 58U, "bytes 54-58 as the table above says");
-_Static_assert(offsetof(rec4_t, fref) == 49U && offsetof(rec4_t, sam_m) == 53U,
+_Static_assert(sizeof(rec5_t) == V5_BYTES, "a version-5 slot is 128 bytes");
+_Static_assert(offsetof(rec5_t, altavoz) == 60U, "version 5's own from byte 60");
+_Static_assert(offsetof(cuerpo_t, zoom) == 59U && offsetof(cuerpo_t, esc_hi) == 58U,
+               "bytes 54-59 as the table above says");
+_Static_assert(offsetof(cuerpo_t, fref) == 49U && offsetof(cuerpo_t, sam_m) == 53U,
                "bytes 49-53 as the table above says");
 
 static int      s_slot = -1;            /* where the newest record is */
-static int      s_v4_slot = -1;         /* ...if it is a version-4 one */
+static int      s_v5_slot = -1;         /* ...if it is a version-5 one */
 static uint32_t s_seq;
 static uint32_t s_version;
 static uint32_t s_addr;
@@ -342,47 +384,22 @@ static int legacy_load(settings_t *out)
 
 static int rec4_ok(const rec4_t *r)
 {
-    return r->magic == V4_MAGIC && r->version == V4_VERSION
+    return r->c.magic == V4_MAGIC && r->c.version == V4_VERSION
         && r->crc == crc32_of((const uint8_t *)r, V4_BYTES - 4U);
 }
 
-static uint32_t v4_addr(int slot)
+static int rec5_ok(const rec5_t *r)
 {
-    return V4_ADDR + (uint32_t)slot * V4_BYTES;
+    return r->c.magic == V5_MAGIC && r->c.version == V5_VERSION
+        && r->crc == crc32_of((const uint8_t *)r, V5_BYTES - 4U);
 }
 
-int settings_load(settings_t *out)
+static uint32_t v4_addr(int slot) { return V4_ADDR + (uint32_t)slot * V4_BYTES; }
+static uint32_t v5_addr(int slot) { return V5_ADDR + (uint32_t)slot * V5_BYTES; }
+
+/* The 60 bytes versions 4 and 5 share, into the caller's struct and back. */
+static void cuerpo_de(const cuerpo_t *p, settings_t *out)
 {
-    rec4_t r[2];
-
-    memset(out, 0, sizeof *out);
-
-    /* 15 MHz: inside the part's 20, and the probe in main.c
-     * (test_fram()) showed nothing in this footprint but FRAM. */
-    fram_init(3U);
-
-    fram_read(v4_addr(0), (uint8_t *)&r[0], sizeof r[0]);
-    fram_read(v4_addr(1), (uint8_t *)&r[1], sizeof r[1]);
-
-    int ok0 = rec4_ok(&r[0]);
-    int ok1 = rec4_ok(&r[1]);
-
-    if (!ok0 && !ok1) {
-        s_v4_slot = -1;
-        return legacy_load(out);        /* the radio's first version-4 boot */
-    }
-
-    int pick = (!ok0) ? 1
-             : (!ok1) ? 0
-             : ((int32_t)(r[1].seq - r[0].seq) > 0) ? 1 : 0;
-    const rec4_t *p = &r[pick];
-
-    s_v4_slot = pick;
-    s_slot    = pick;
-    s_seq     = p->seq;
-    s_version = V4_VERSION;
-    s_addr    = v4_addr(pick);
-
     out->dial_hz   = p->dial_hz;
     out->vol_db    = p->vol_db;
     out->step_idx  = p->step_idx;
@@ -426,78 +443,146 @@ int settings_load(settings_t *out)
     out->aj_zoom     = p->zoom;
     out->has_rf = out->has_mode = out->has_aj = 1U;
     out->has_sqlnr = out->has_suav = 1U;
+}
+
+static void cuerpo_a(const settings_t *s, cuerpo_t *w)
+{
+    w->dial_hz  = s->dial_hz;
+    w->vol_db   = s->vol_db;
+    w->step_idx = s->step_idx;
+    w->mode     = s->mode;
+    w->rf_gr    = s->rf_gr;
+    w->preamp   = s->preamp;
+    w->agc      = s->aj_agc;
+    w->estilo   = s->aj_estilo;
+    w->flags    = s->aj_flags;
+    w->tema     = s->aj_tema;
+    w->paleta   = s->aj_paleta;
+    w->bw       = s->aj_bw;
+    w->sql      = s->aj_sql;
+    w->nr       = s->aj_nr;
+    w->suav     = s->aj_suav;
+    w->wfm_bw   = s->aj_wfm_bw;
+    w->idioma   = s->aj_idioma;
+    w->brillo   = s->aj_brillo;
+    w->estereo  = s->aj_estereo;
+    w->cw_bw    = s->cw_bw;
+    w->rtty_shift = s->rtty_shift;
+    w->rtty_baud  = s->rtty_baud;
+    w->rtty_auto  = s->rtty_auto;
+    w->cw_aprende = s->cw_aprende;
+    w->wfx_lpm    = s->wfx_lpm;
+    w->huso       = s->huso;
+    w->huso_medido = s->huso_medido;
+    memcpy(w->qth, s->qth, sizeof w->qth);
+    w->bd       = s->aj_bd;
+    w->jmp      = s->aj_jmp;
+    w->sstv_g   = s->aj_sstv_guarda;
+    w->wfx_g    = s->aj_wfx_guarda;
+    w->fref[0]  = (uint8_t)s->fref_hz;
+    w->fref[1]  = (uint8_t)(s->fref_hz >> 8);
+    w->fref[2]  = (uint8_t)(s->fref_hz >> 16);
+    w->fref[3]  = (uint8_t)(s->fref_hz >> 24);
+    w->sam_m    = s->sam_margen;
+    w->autoesc  = s->aj_autoesc;
+    w->contorno = s->aj_contorno;
+    w->cascada  = s->aj_cascada;
+    w->esc_lo   = s->aj_esc_lo;
+    w->esc_hi   = s->aj_esc_hi;
+    w->zoom     = s->aj_zoom;
+}
+
+/* Of two slots, which: the valid one, or the newer of two valid ones. */
+static int elige(int ok0, int ok1, uint32_t seq0, uint32_t seq1)
+{
+    if (!ok0) { return 1; }
+    if (!ok1) { return 0; }
+    return ((int32_t)(seq1 - seq0) > 0) ? 1 : 0;
+}
+
+int settings_load(settings_t *out)
+{
+    rec5_t r5[2];
+    rec4_t r4[2];
+    int    ok0, ok1, pick;
+
+    memset(out, 0, sizeof *out);
+
+    /* 15 MHz: inside the part's 20, and the probe in main.c
+     * (test_fram()) showed nothing in this footprint but FRAM. */
+    fram_init(3U);
+
+    fram_read(v5_addr(0), (uint8_t *)&r5[0], sizeof r5[0]);
+    fram_read(v5_addr(1), (uint8_t *)&r5[1], sizeof r5[1]);
+    ok0 = rec5_ok(&r5[0]);
+    ok1 = rec5_ok(&r5[1]);
+    if (ok0 || ok1) {
+        const rec5_t *p;
+
+        pick = elige(ok0, ok1, r5[0].c.seq, r5[1].c.seq);
+        p    = &r5[pick];
+        s_v5_slot = pick;
+        s_slot    = pick;
+        s_seq     = p->c.seq;
+        s_version = V5_VERSION;
+        s_addr    = v5_addr(pick);
+        cuerpo_de(&p->c, out);
+        out->aj_altavoz = p->altavoz;
+        out->aj_mando   = p->mando;
+        out->aj_ifbw    = p->ifbw;
+        out->aj_rds     = p->rds;
+        return 1;
+    }
+
+    /* No version 5 yet: version 4 as before - its first save will be a 5. */
+    s_v5_slot = -1;
+    fram_read(v4_addr(0), (uint8_t *)&r4[0], sizeof r4[0]);
+    fram_read(v4_addr(1), (uint8_t *)&r4[1], sizeof r4[1]);
+    ok0 = rec4_ok(&r4[0]);
+    ok1 = rec4_ok(&r4[1]);
+    if (!ok0 && !ok1) {
+        return legacy_load(out);        /* versions 1-3 */
+    }
+    pick = elige(ok0, ok1, r4[0].c.seq, r4[1].c.seq);
+    s_slot    = pick;
+    s_seq     = r4[pick].c.seq;
+    s_version = V4_VERSION;
+    s_addr    = v4_addr(pick);
+    cuerpo_de(&r4[pick].c, out);
     return 1;
 }
 
 int settings_save(const settings_t *s)
 {
-    rec4_t w, back;
-    int    slot = (s_v4_slot == 0) ? 1 : 0;   /* the other one */
+    rec5_t w, back;
+    int    slot = (s_v5_slot == 0) ? 1 : 0;   /* the other one */
 
     memset(&w, 0, sizeof w);
-    w.magic    = V4_MAGIC;
-    w.seq      = s_seq + 1U;                  /* on from a v1-3 record too */
-    w.dial_hz  = s->dial_hz;
-    w.version  = V4_VERSION;
-    w.vol_db   = s->vol_db;
-    w.step_idx = s->step_idx;
-    w.mode     = s->mode;
-    w.rf_gr    = s->rf_gr;
-    w.preamp   = s->preamp;
-    w.agc      = s->aj_agc;
-    w.estilo   = s->aj_estilo;
-    w.flags    = s->aj_flags;
-    w.tema     = s->aj_tema;
-    w.paleta   = s->aj_paleta;
-    w.bw       = s->aj_bw;
-    w.sql      = s->aj_sql;
-    w.nr       = s->aj_nr;
-    w.suav     = s->aj_suav;
-    w.wfm_bw   = s->aj_wfm_bw;
-    w.idioma   = s->aj_idioma;
-    w.brillo   = s->aj_brillo;
-    w.estereo  = s->aj_estereo;
-    w.cw_bw    = s->cw_bw;
-    w.rtty_shift = s->rtty_shift;
-    w.rtty_baud  = s->rtty_baud;
-    w.rtty_auto  = s->rtty_auto;
-    w.cw_aprende = s->cw_aprende;
-    w.wfx_lpm    = s->wfx_lpm;
-    w.huso       = s->huso;
-    w.huso_medido = s->huso_medido;
-    memcpy(w.qth, s->qth, sizeof w.qth);
-    w.bd       = s->aj_bd;
-    w.jmp      = s->aj_jmp;
-    w.sstv_g   = s->aj_sstv_guarda;
-    w.wfx_g    = s->aj_wfx_guarda;
-    w.fref[0]  = (uint8_t)s->fref_hz;
-    w.fref[1]  = (uint8_t)(s->fref_hz >> 8);
-    w.fref[2]  = (uint8_t)(s->fref_hz >> 16);
-    w.fref[3]  = (uint8_t)(s->fref_hz >> 24);
-    w.sam_m    = s->sam_margen;
-    w.autoesc  = s->aj_autoesc;
-    w.contorno = s->aj_contorno;
-    w.cascada  = s->aj_cascada;
-    w.esc_lo   = s->aj_esc_lo;
-    w.esc_hi   = s->aj_esc_hi;
-    w.zoom     = s->aj_zoom;
-    w.crc      = crc32_of((const uint8_t *)&w, V4_BYTES - 4U);
+    cuerpo_a(s, &w.c);
+    w.c.magic   = V5_MAGIC;
+    w.c.seq     = s_seq + 1U;                 /* on from a v1-4 record too */
+    w.c.version = V5_VERSION;
+    w.altavoz   = s->aj_altavoz;
+    w.mando     = s->aj_mando;
+    w.ifbw      = s->aj_ifbw;
+    w.rds       = s->aj_rds;
+    w.crc       = crc32_of((const uint8_t *)&w, V5_BYTES - 4U);
 
-    fram_write(v4_addr(slot), (const uint8_t *)&w, sizeof w);
-    fram_read(v4_addr(slot), (uint8_t *)&back, sizeof back);
+    fram_write(v5_addr(slot), (const uint8_t *)&w, sizeof w);
+    fram_read(v5_addr(slot), (uint8_t *)&back, sizeof back);
 
     if (memcmp(&w, &back, sizeof w) != 0) {
         /* The other slot still holds the last good record, and
-         * s_v4_slot still points at it: the next save tries this slot
+         * s_v5_slot still points at it: the next save tries this slot
          * again. */
         s_save_errors++;
         return 0;
     }
 
-    s_v4_slot = slot;
+    s_v5_slot = slot;
     s_slot    = slot;
-    s_seq     = w.seq;
-    s_version = V4_VERSION;
-    s_addr    = v4_addr(slot);
+    s_seq     = w.c.seq;
+    s_version = V5_VERSION;
+    s_addr    = v5_addr(slot);
     return 1;
 }

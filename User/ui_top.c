@@ -1149,6 +1149,13 @@ static void draw_status(gfx2_surf_t *s, void *ctx)
 
         /* "OFF" no es un estado activo: el chip se apaga con el, en vez de
          * quedarse encendido anunciando que no hace nada. */
+#ifdef UI_TOP_SPK_PRIMERO
+        /* Malahit port: a 480 px row has no room left of JMP, where the
+         * chip goes below - so there it comes first, at the right end, and
+         * the leftmost chip is the one that gives way while it shows. */
+        if (st->spk_muted) { lbl[n] = tr("MUDO", "MUTED"); val[n] = 0; act[n] = 1U;
+                             id[n] = UI_TOP_HIT_SPK; n++; }
+#endif
         lbl[n] = "AGC"; val[n] = st->agc;
         act[n] = (uint8_t)(st->agc && st->agc[0] != 'O');
         id[n] = UI_TOP_HIT_AGC; n++;
@@ -1183,8 +1190,10 @@ static void draw_status(gfx2_surf_t *s, void *ctx)
          */
         lbl[n] = "JMP"; val[n] = 0; act[n] = st->jmp_on;
         id[n] = UI_TOP_HIT_JMP; n++;
+#ifndef UI_TOP_SPK_PRIMERO
         if (st->spk_muted) { lbl[n] = tr("MUDO", "MUTED"); val[n] = 0; act[n] = 1U;
                              id[n] = UI_TOP_HIT_SPK; n++; }
+#endif
         /* Que el array siga siendo mas grande que el numero maximo de chips
          * que se pueden llegar a meter. No se puede comprobar en tiempo de
          * compilacion porque n depende del estado, asi que se comprueba aqui:
