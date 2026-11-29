@@ -31,6 +31,7 @@
 #include "wspr_modo.h"    /* ../../User - demod_wspr() */
 #include "hfdl_modo.h"    /* ../../User - demod_hfdl() */
 
+
 /*
  * Upstream's call: 512 frames at 192 kHz in (with rf_doble), 512 stereo
  * frames out. The port's half is a whole number of them - 8192 = 16 x
@@ -167,6 +168,14 @@ void gd32_i2s_stream_write_half(const int16_t *stereo_frames, uint32_t n_frames)
     if (!s_wfm || !estereo_aplica(stereo_frames, s_sink, n_frames)) {
         memcpy(s_sink, stereo_frames, n_frames * 2U * sizeof(int16_t));
     }
+    /*
+     * NOT HERE, THE PC'S SOUND CARD (step 83). Upstream taps its I2S sink
+     * for the USB audio; here the sink is called sixteen times in a row,
+     * 12 ms of the block hook every 42.7 ms, and the USB took 8 kB lumps
+     * it had no room for (the first try: 282 empty frames, and arecord's
+     * read failed). src/usbdisco.c copies what the codec PLAYS instead,
+     * once a millisecond on the USB's start of frame (sai1_tx_pos()).
+     */
     s_sink = 0;
 }
 

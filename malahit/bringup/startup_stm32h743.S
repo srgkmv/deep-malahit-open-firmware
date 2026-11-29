@@ -459,10 +459,14 @@ g_pfnVectors:
     .word Default_Handler
     .endr
     .word UART7_IRQHandler          /* 82 - the console's transmit ring */
-    .rept 101 - 82 - 1              /* 83..100 */
+    .rept 94 - 82 - 1               /* 83..93 */
     .word Default_Handler
     .endr
-    .word OTG_FS_IRQHandler         /* 101 - the USB disk (usbdisco.c) */
+    .word CEC_IRQHandler            /* 94 - no HDMI here: the USB disk's slow half, pended by software (usbdisco.c, step 83) */
+    .rept 101 - 94 - 1              /* 95..100 */
+    .word Default_Handler
+    .endr
+    .word OTG_FS_IRQHandler         /* 101 - the USB device (User/usb_cdc.c, usbdisco.c) */
     .rept 150 - 101 - 1             /* 102..149 */
     .word Default_Handler
     .endr
@@ -495,3 +499,4 @@ g_pfnVectors:
     weak_handler SPI3_IRQHandler
     weak_handler UART7_IRQHandler
     weak_handler OTG_FS_IRQHandler
+    weak_handler CEC_IRQHandler

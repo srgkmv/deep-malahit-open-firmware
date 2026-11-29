@@ -10,6 +10,7 @@
 #include "boot.h"
 #include "settings.h"
 #include "usbdisco.h"
+#include "usb_cdc.h"        /* ../../User - the serial port and the audio (step 83) */
 #include "guarda.h"
 #include "recoloca.h"
 #include "bd.h"
@@ -56,7 +57,7 @@
  *                         reset, boot, saves
  */
 
-#define INFO_PASO       82U         /* the port's step: what is in flash */
+#define INFO_PASO       83U         /* the port's step: what is in flash */
 #define INFO_TOQUES     5U          /* upstream's: taps on the version */
 
 enum {
@@ -75,7 +76,7 @@ static const uint8_t k_pagn[3] = { I_XCHIP - I_VERSION, I_MFRAME - I_XCHIP, I_N 
 
 static const texto_t k_nom[I_N] = {
     T("Versión", "Version"), T("Micro", "MCU"), T("Flash", "Flash"),
-    T("RAM", "RAM"), T("TCM y D2", "TCM and D2"), T("Disco USB", "USB disk"),
+    T("RAM", "RAM"), T("TCM y D2", "TCM and D2"), T("Puerto serie USB", "USB serial port"),
     T("Temp. del chip", "Chip temp."), T("Batería", "Battery"),
     T("Encendida", "Time on"), T("RTC", "RTC"),
     T("Modo DFU", "DFU mode"), T("Formatear disco", "Format disk"),
@@ -224,9 +225,42 @@ static void valor(uint8_t id, char *l2, char *l3, size_t n)
                        (unsigned)(((uint32_t)&_ed2sram - (uint32_t)&_sd2sram + 512U) / 1024U), 288U);
         break;
     case I_USB:
-        (void)snprintf(l2, n, "%s", usbdisco_activo() ? tr("en el PC", "on the PC")
-                                                      : tr("apagado", "off"));
-        (void)snprintf(l3, n, "%s", tr("Equipo > Disco USB", "Device > USB disk"));
+        /*
+         * Upstream's row (its main.c, INFO_USBSER), since step 83: the
+         * USB device with its serial port, its audio and - here - the
+         * disk. Where it stands, so that when it does not work the row
+         * says where it stopped: off, no clock (PLL3 or the USB supply),
+         * unplugged by hand, waiting for the PC, or open with its
+         * interrupts counted (with the cable in and that number still,
+         * the fault is before the protocol). Underneath, the bad news
+         * first: audio frames that went out empty, then CAT bytes lost;
+         * else what it carries.
+         */
+        if (usbdisco_fallo()) {
+            (void)snprintf(l2, n, "%s", tr("sin reloj", "no clock"));
+            (void)snprintf(l3, n, "%s", tr("PLL3 o la tensión del USB", "PLL3 or the USB supply"));
+        } else if (!usb_cdc_encendido()) {
+            (void)snprintf(l2, n, "%s", tr("apagado", "off"));
+            (void)snprintf(l3, n, "%s", tr("un toque lo enciende", "one tap turns it on"));
+        } else if (usb_cdc_parado()) {
+            (void)snprintf(l2, n, "%s", tr("desconectado", "unplugged"));
+            (void)snprintf(l3, n, "%s", tr("otro toque lo engancha", "tap again to plug in"));
+        } else if (!usb_cdc_conectado()) {
+            (void)snprintf(l2, n, "%s", tr("esperando", "waiting"));
+            (void)snprintf(l3, n, "%s", tr("enchufa el cable al PC", "plug the cable to the PC"));
+        } else {
+            (void)snprintf(l2, n, tr("abierto %u", "open %u"), (unsigned)usb_cdc_isrs());
+            if (usb_cdc_huecos() != 0U) {
+                (void)snprintf(l3, n, tr("%u huecos de audio", "%u audio gaps"), (unsigned)usb_cdc_huecos());
+            } else if (usb_cdc_perdidos() != 0U) {
+                (void)snprintf(l3, n, tr("%u perdidos", "%u lost"), (unsigned)usb_cdc_perdidos());
+            } else if (usb_cdc_audio_on()) {
+                (void)snprintf(l3, n, "%s", tr("audio 48k + CAT", "48k audio + CAT"));
+            } else {
+                (void)snprintf(l3, n, "%s", usbdisco_activo() ? tr("CAT + disco", "CAT + disk")
+                                                              : tr("CAT Kenwood TS-2000", "Kenwood TS-2000 CAT"));
+            }
+        }
         break;
     case I_TEMP:
         decimas(l2, n, adc_temp_c10(), " °C");
@@ -544,6 +578,24 @@ void info_toca(int8_t h)
 
     if (s_res[id][0] != '\0') { s_res[id][0] = '\0'; return; }   /* a tap clears a verdict */
 
+    if (id == I_USB) {
+        /* upstream's: a tap switches it, no second tap - nothing is lost.
+         * Off is unplugged, for the PC the cable pulled; the disk, if the
+         * PC had it, is taken out first, so the radio's view of the
+         * volume stays its own (step 83). */
+        if (!usb_cdc_encendido()) {
+            usbdisco_arranca();
+        } else if (usb_cdc_parado()) {
+            (void)usb_cdc_arranca();
+            console_printf("  info: USB plugged in again\n");
+        } else {
+            usbdisco_cierra();
+            usb_cdc_para();
+            console_printf("  info: USB unplugged\n");
+        }
+        s_arma = 0xFFU;
+        return;
+    }
     if (id == I_VERSION) {
         if (!s_avanzado && ++s_toques >= INFO_TOQUES) {
             s_avanzado = 1U;

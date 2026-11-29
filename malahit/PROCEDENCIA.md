@@ -225,6 +225,25 @@ and each is recorded here so the divergence is never a surprise:
     `compat/usb_malahit.h`. **The DEEPSDR's application and its three
     bootloaders (customboot, _470, _f470vg) identical to the byte**, after
     each of these edits.
+  - Step 83 (29/11/2026, the composite USB device - the CAT, the audio and
+    the disk at once): `drv_usb_regs.h` - `USBFS_MAX_EP_COUNT` and
+    `USBFS_MAX_FIFO_WORDLEN` under `#ifndef` (the H7's OTG_FS has 9 IN
+    endpoints and 952 words, its GHWCFG2/3/4); `drv_usb_dev.c` - a fifth
+    TX FIFO size when the count is over 4, and the multi count of an EMPTY
+    isochronous IN packet under `#ifdef USB_ISO_ZLP_MCNT` (without it the
+    H7's DWC2 never sends the packet and the audio stops at its first,
+    empty frame); `usb/usb_conf.h` - `TX4_FIFO_FS_SIZE` and the total the
+    split must add up to (`USBFS_FIFO_PALABRAS`), under `#ifndef`, 0 and
+    320 by default; `User/usb_cdc_desc.h/.c` - the disk as a fifth
+    interface (MSC, EP4) under `#ifdef USB_CDC_DISCO`; `User/usb_cdc.c` -
+    three hooks with the GD32's defaults, `USB_CDC_RELOJ()`,
+    `USB_CDC_CLASE` (which then exports `usb_cdc_clase_propia`) and
+    `USB_CDC_IRQ`; `boot/disco_msc.c` - `DISCO_MSC_DENTRO()` (the medium
+    in or out) and `DISCO_MSC_SUELTA()/RETOMA()` around the flash, empty
+    by default. The port's values are in `bringup/src/usbd_conf.h` and
+    `reglas.mk`. **The DEEPSDR's application (GD32F450 and F470) and its
+    bootloader (both chips) identical to the byte** - built from HEAD in a
+    worktree and from the edited tree, `cmp`.
   - Compiled in place, unmodified otherwise: `User/spi_flash.c`,
     `User/disco.c`, `User/formato.c`, `User/zona_alta.c`,
     `User/emisoras.c`, `User/icao24_db.c` (BD.BIN's high zone; upstream

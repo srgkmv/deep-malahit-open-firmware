@@ -26,11 +26,23 @@
  * writes to it. Switching off detaches from the bus - eject on the PC
  * first, or its unflushed writes are lost - and makes upstream's driver
  * forget what it knew of the volume (spi_flash_geo_olvida()).
+ *
+ * STEP 83: ONE COMPOSITE DEVICE. The USB device is now upstream's
+ * application's - a serial port with its Kenwood CAT (User/cat.c) and a
+ * sound card with the receiver's audio (User/usb_cdc.c) - with the disk
+ * as a fifth interface. usbdisco_arranca() starts the device once and it
+ * stays; "on" and "off" above are now the disk's MEDIUM put in and taken
+ * out of it (a card in a reader), the serial port and the audio running
+ * either way. usbdisco_activo() keeps its meaning: the PC has the volume.
  */
 
-void    usbdisco_abre(void);
-void    usbdisco_cierra(void);
+void    usbdisco_arranca(void);         /* the device: once, and it stays */
+uint8_t usbdisco_usb(void);             /* the device is on */
+uint8_t usbdisco_fallo(void);           /* it could not start: no 48 MHz */
+void    usbdisco_abre(void);            /* the disk in: the PC has it */
+void    usbdisco_cierra(void);          /* the disk out: the radio has it */
 uint8_t usbdisco_activo(void);
+void    usbdisco_poll(void);            /* main loop: the CAT, the PC's eject */
 
 /* On, and a host has configured it (the class's SET_CONFIGURATION). */
 uint8_t usbdisco_con_pc(void);

@@ -3146,6 +3146,71 @@ Each step should end with something visible on the radio.
    0, OVERLOAD off; AGC off, a 10 s carrier -> OVERLOAD on, off by itself
    after; the ATT chip -> its page, Back -> the main screen. Put back:
    ATT 46, preamp off, RF AGC off.
+83. **USB: the CAT, the sound card and the disk, at once.** *29/11/2026,
+   from flash, item 6 of the review, first part (the owner's choice: all
+   three together, and a recovery disk in the bootloader to come)*.
+   Upstream's application's USB device in place - `User/usb_cdc.c` with
+   its Kenwood TS-2000 CAT (`User/cat.c`) and its UAC1 sound card (48 kHz
+   stereo, asynchronous) - with the disk (step 60) as a FIFTH interface,
+   mass storage on EP4: one composite device, `src/usbdisco.c`'s class in
+   front of upstream's and the MSC class. The H7's OTG_FS has 9 IN
+   endpoints and 952 words of FIFO (GHWCFG2/3/4 read over SWD) where the
+   GD32's has 4 and 320: the library's count and FIFO split made
+   settable (`PROCEDENCIA.md`), RX 320 / 64 / 64 / 16 / 128 / 360 here.
+   **The device starts at boot and stays** (`USB_AL_ARRANCAR`), after the
+   screen and audio are up; **the disk is a medium inside it**, a card in
+   a reader: Settings > Device > USB disk puts it in (the PC has the
+   volume, the radio writes nothing to it, as before) or takes it out
+   (the PC sees a drive with no medium, the radio has its volume back);
+   the PC's Eject (SCSI START STOP UNIT) takes it out too, by itself, and
+   the cell follows (a live cell now). Linux polls a removable drive every
+   2 s, so the medium shows within that. Information's row is upstream's
+   "USB serial port" (off / no clock / unplugged / waiting / open N, and
+   underneath audio gaps, CAT bytes lost, or what it carries); its tap
+   unplugs and plugs the device. **The CAT's bridge** (main.c, upstream's
+   cat_* functions): FA/FB the dial through dial_tune(), MD the
+   demodulator through radio_mode_set() (CW/RTTY asked for as USB, no
+   decoder switched - upstream's rule), SM the header's S-meter 0..30, AG
+   the volume, FW the BW chip's width; served once a main-loop pass (~42
+   ms an answer). **What the first tries found, and the design they
+   forced**: (1) the audio taken where upstream takes it, the I2S sink,
+   arrives here in 8 kB lumps - the sink runs sixteen times in a row
+   inside the block hook, 12 ms of the DMA interrupt every 42.7 ms (its
+   report: "hook 12185 us of 42667") - so the PC's audio is now copied
+   from what the codec PLAYS, once a millisecond on the USB's start of
+   frame (`sai1_tx_pos()`), four-frame steps, the codec's crystal its
+   clock; (2) the USB interrupt was the lowest priority (step 60: the disk
+   writes the flash inside it, ~70 ms) and the hook held it off for 12 ms:
+   it is now the HIGHEST (0) and the disk's slow half - the Bulk-Only
+   machine, SCSI and the flash - is pended to an interrupt of its own at
+   the bottom, CEC's vector (IRQ 94, no HDMI here), with the USB's masked
+   except around the flash itself (`DISCO_MSC_SUELTA/RETOMA`); FRAM and
+   flash transactions of the main loop now mask that one; (3) GigaDevice's
+   library never sets the multi count of an EMPTY isochronous packet, and
+   the H7's DWC2 then never sends it: the audio's first frame, empty by
+   construction, stopped the stream for good (`USB_ISO_ZLP_MCNT`); (4) a
+   frame the host asked for before it was queued ("incomplete iso IN")
+   stopped upstream's chain too - the stale packet is now taken back and
+   the next queued. Not upstream's: the PC's level does not follow the
+   volume knob (this radio's volume is the codec's, after the samples).
+   **On the radio and the PC (Linux)**: enumerated as ttyACM0 + "DeepSDR
+   Audio" (card 3) + "DEEPSDR Radio Disk" (no medium); the medium in ->
+   sdc 14 336 blocks, mounted; 200 kB of random data written, the disk
+   out and in again, read back identical; the PC's Eject -> "the PC
+   ejected the disk", the cell Off; raw CAT on ttyACM0: ID019, FA, MD,
+   IF (37 + ';'), SM, AG, FW, TX -> "?;", and FA00007074000 / MD2 / AG0128
+   moved the dial, the mode and the volume (put back); arecord 10 s at 48
+   kHz with a HackRF carrier -> a clean 1 380 Hz tone, no empty runs, no
+   phase jump in 10 000 one-millisecond blocks; **20 s recorded while 400
+   kB went to the disk (104 writes, 5.7 s) and the CAT answered**: the
+   same, no gap, no jump (22 frames missed and recovered), the radio's
+   own audio no overrun; the boot 2 407 ms as before, the device up
+   after it. The DEEPSDR's binaries identical (PROCEDENCIA.md). **Hamlib
+   4.7.2** (installed by the owner): upstream's own bench (deepsdr-ui
+   `make cat`, rigctl over a pseudo-terminal) all correct; `rigctl -m 2014
+   -r /dev/ttyACM0` on the radio read 7133000, LSB, the S-meter (-50 dB
+   from S9), AF 0.247 (= 63/255), VFOA, PTT 0, and `F 14074000 M USB 0`
+   moved the radio there and back. Not tried: WSJT-X.
    Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.

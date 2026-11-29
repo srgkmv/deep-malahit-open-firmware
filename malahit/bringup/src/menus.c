@@ -1291,24 +1291,27 @@ uint8_t menu_mem_reguarda(void)
 void menu_ajustes_poll(void)
 {
     static uint32_t s_ms;
-    static char     s_visto[16];
+    static char     s_visto[UIC_CELLS][16];     /* per cell: a page has two since step 83 */
     uint8_t         h;
 
-    if (s_open != MENU_AJUSTES || s_det != DET_NINGUNO) { s_visto[0] = '\0'; return; }
+    if (s_open != MENU_AJUSTES || s_det != DET_NINGUNO) {
+        for (h = 0U; h < (uint8_t)UIC_CELLS; h++) { s_visto[h][0] = '\0'; }
+        return;
+    }
     if ((uint32_t)(board_millis() - s_ms) < 250U) { return; }
     s_ms = board_millis();
-    for (h = 0U; h < s_cfg.n; h++) {
+    for (h = 0U; h < s_cfg.n && h < (uint8_t)UIC_CELLS; h++) {
         const char *v;
         uint8_t     id = k_aj[s_aj_of_cel[h]].id;
 
-        /* the two live ones never share a page (step 81: the measured wpm) */
-        if (id != AJ_CAL_PPM && id != AJ_CW_PPM) { continue; }
+        /* the measured wpm (step 81); the USB disk, which the PC's eject
+         * takes back and the PC's arrival turns from Waiting to PC (83) */
+        if (id != AJ_CAL_PPM && id != AJ_CW_PPM && id != AJ_USB) { continue; }
         v = aj_valor(id);
-        if (strcmp(v, s_visto) == 0) { return; }
-        (void)snprintf(s_visto, sizeof s_visto, "%s", v);
+        if (strcmp(v, s_visto[h]) == 0) { continue; }
+        (void)snprintf(s_visto[h], sizeof s_visto[h], "%s", v);
         s_cfg.cel[h].valor = v;
         ui_cfg_draw_one(&s_cfg, (int8_t)h);
-        return;
     }
 }
 

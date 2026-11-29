@@ -220,6 +220,11 @@ void sai1_play(const int16_t *tone, uint32_t tone_frames, uint32_t frames);
  * question being asked of it: zero or not zero.
  */
 uint32_t sai1_tx_underruns(void);
+
+/* The transmit ring and the stream's position in it, in half-words - for
+ * the USB sound card's copy of what plays (step 83, src/usbdisco.c). */
+const int16_t *sai1_tx_anillo(uint32_t *halfwords);
+uint32_t       sai1_tx_pos(void);
 uint32_t sai1_rx_overruns(void);
 
 /*

@@ -1691,6 +1691,27 @@ uint32_t sai1_tx_repeats(void)    { return s_tx_repeat; }
 uint32_t sai1_tx_half_words(void) { return 2U * s_tx_half; }
 
 uint32_t sai1_rx_cr(void)           { return RX_STREAM->CR; }
+/*
+ * WHAT THE CODEC IS PLAYING, FOR THE PC (step 83): the transmit ring and
+ * the stream's place in it, in half-words (two a stereo frame). The USB
+ * sound card takes, once a millisecond, what the stream has moved since
+ * - so its audio is the speaker's, clocked by the codec's own crystal and
+ * not in the block hook's 42.7 ms lumps (src/usbdisco.c, the SOF). The
+ * hook writes the half that has just finished, from its start, and the
+ * PC's copy reads behind the stream by at most a millisecond: the two
+ * never meet. 0 while the DMA is off.
+ */
+const int16_t *sai1_tx_anillo(uint32_t *halfwords)
+{
+    *halfwords = s_dma_on ? 4U * s_tx_half : 0U;
+    return s_tx_ring;
+}
+
+uint32_t sai1_tx_pos(void)
+{
+    return s_dma_on ? stream_pos(TX_STREAM, 4U * s_tx_half) : 0U;
+}
+
 uint32_t sai1_tx_cr(void)           { return TX_STREAM->CR; }
 uint32_t sai1_rx_ndtr(void)         { return RX_STREAM->NDTR; }
 uint32_t sai1_tx_ndtr(void)         { return TX_STREAM->NDTR; }

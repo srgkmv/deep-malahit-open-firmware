@@ -689,6 +689,13 @@ UPSTREAM_SOURCES += $(UPSTREAM_DIR)/bmp.c
 # wfx_recoloca.c  a saved WEFAX chart turned round to a new left edge, a
 #                 block a pass (step 71, src/recoloca.c's screen)
 UPSTREAM_SOURCES += $(UPSTREAM_DIR)/wfx_recoloca.c
+# The USB serial port with the Kenwood CAT, and the audio (step 83):
+# upstream's application's USB device, in place; usb_cdc.c and its
+# descriptor with the USB library's flags (USB_CFLAGS, below).
+UPSTREAM_SOURCES += $(UPSTREAM_DIR)/cat.c
+UPSTREAM_SOURCES += $(UPSTREAM_DIR)/usb_cdc.c
+UPSTREAM_SOURCES += $(UPSTREAM_DIR)/usb_cdc_desc.c
+UPSTREAM_SOURCES += $(UPSTREAM_DIR)/usb_cdc_anillo.c
 #
 # THE USB DISK (step 60): GigaDevice's USB library as upstream carries it,
 # usb/GD32F4xx_usb_library - the DWC2 driver, the device core, the MSC
@@ -719,6 +726,29 @@ USB_CFLAGS += -I$(USBLIB_DIR)/driver/Include -I$(USBLIB_DIR)/device/core/Include
 USB_CFLAGS += -I$(USBLIB_DIR)/ustd/common -I$(USBLIB_DIR)/device/class/msc/Include
 USB_CFLAGS += -I$(USBLIB_DIR)/ustd/class/msc
 USB_CFLAGS += -DUSE_USB_FS -include usb_malahit.h
+#
+# STEP 83: ONE COMPOSITE DEVICE - upstream's application's serial port
+# (the Kenwood CAT) and audio, User/usb_cdc.c, with the disk as a fifth
+# interface on EP4 (usb_cdc_desc.h, USB_CDC_DISCO); src/usbd_conf.h is its
+# class configuration, found before boot/'s through -Isrc. The H7's
+# OTG_FS has 9 IN endpoints and 952 words of FIFO (its GHWCFG2/3/4, read
+# 29/11/2026) where the GD32's has 4 and 320, so the library's count and
+# its FIFO split (usb/usb_conf.h, drv_usb_regs.h, both #ifndef now):
+#
+#   RX  320  everything that comes in: control, the CAT, the disk's writes
+#   TX0  64  endpoint 0
+#   TX1  64  the serial port's bulk IN: four packets of 64
+#   TX2  16  CDC's notification endpoint, never used but declared
+#   TX3 128  the audio's isochronous IN: two and a half frames of 196
+#   TX4 360  the disk's bulk IN, its reads: five and a half packets
+#       ---
+#       952
+#
+USB_CFLAGS += -DUSB_CDC_DISCO -DUSBFS_MAX_EP_COUNT=5U -DUSBFS_FIFO_PALABRAS=952U
+# and the empty isochronous packet's multi count (drv_usb_dev.c, #ifdef)
+USB_CFLAGS += -DUSB_ISO_ZLP_MCNT
+USB_CFLAGS += -DRX_FIFO_FS_SIZE=320U -DTX0_FIFO_FS_SIZE=64U -DTX1_FIFO_FS_SIZE=64U
+USB_CFLAGS += -DTX2_FIFO_FS_SIZE=16U -DTX3_FIFO_FS_SIZE=128U -DTX4_FIFO_FS_SIZE=360U
 # GigaDevice's callbacks take parameters they do not use (upstream builds
 # without -Wextra): two dozen warnings that say nothing.
 USB_CFLAGS += -Wno-unused-parameter
@@ -995,6 +1025,8 @@ $(BUILD_DIR)/gdusb_%.o: $(USBLIB_DIR)/device/class/msc/Source/%.c $(BUILD_RULES)
 $(BUILD_DIR)/gdusb_%.o: ../../boot/%.c $(BUILD_RULES) | $(BUILD_DIR)
 	$(CC) -c $(CFLAGS) $(USB_CFLAGS) $< -o $@
 $(BUILD_DIR)/usbdisco.o: CFLAGS += $(USB_CFLAGS)
+$(BUILD_DIR)/up_usb_cdc.o: CFLAGS += $(USB_CFLAGS)
+$(BUILD_DIR)/up_usb_cdc_desc.o: CFLAGS += $(USB_CFLAGS)
 
 #
 # THE SECOND KNOB'S OBJECT, and it lives DOWN HERE for a reason that

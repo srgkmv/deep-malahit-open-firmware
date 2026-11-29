@@ -59,6 +59,7 @@
 #include "rds_pi.h"       /* ../../User - upstream: networks by their PI */
 #include "estereo.h"      /* src/ - FM stereo, this port's own */
 #include "cw.h"           /* ../../User - upstream: the Morse decoder */
+#include "cat.h"          /* ../../User - upstream: the Kenwood CAT (step 83) */
 #include "rtty.h"         /* ../../User - upstream: the RTTY decoder */
 #include "rtty_auto.h"    /* ../../User */
 #include "psk31.h"        /* ../../User - upstream: the PSK31 decoder */
@@ -6775,6 +6776,12 @@ __attribute__((noinline, used)) void cw_report(void)
  */
 static int dial_tune(int64_t dial_hz);
 
+/* Step 83: the USB device (serial port + CAT, audio, the disk) started at
+ * boot; 0 = by the USB disk row or swd-call usbdisco_arranca only. */
+#ifndef USB_AL_ARRANCAR
+#define USB_AL_ARRANCAR 1
+#endif
+
 static const uint8_t k_cw_wpm[] = { 12U, 16U, 20U, 25U, 30U, 36U };   /* upstream's */
 #define CW_WPM_N ((uint8_t)(sizeof k_cw_wpm / sizeof k_cw_wpm[0]))
 static uint8_t s_cw_wpm_idx = 2U;   /* 20, CONFIG_CW_WPM_HINT - what demod_am_init() seeds */
@@ -7565,6 +7572,105 @@ void radio_nco_pon(uint8_t on)
     nco_chip_sync();
     console_printf("  NCO %s\n", s_nco_on ? "on" : "off");
 }
+
+/*
+ * THE CAT'S BRIDGE TO THE RADIO - step 83, 29/11/2026. Upstream's
+ * User/cat.c is a Kenwood TS-2000 that knows nothing of the firmware - a
+ * table of pointers reaches the radio, and this is that table (its
+ * main.c, cat_freq_lee() and the rest). It runs from usb_cdc_poll(), in
+ * the main loop (usbdisco_poll()): the same context as the knob.
+ *
+ *   FA/FB  the dial, through dial_tune() - clamped, drawn, saved, as a
+ *          knob's turn;
+ *   MD     the demodulator: Kenwood's LSB/USB/AM/FM, FM read for NFM and
+ *          WFM, SAM read as AM, and CW or RTTY asked for as USB with no
+ *          decoder switched (upstream's: a program on the PC must not
+ *          surprise whoever sits at the radio). Set only when it differs,
+ *          by radio_mode_set() - the mode screen's own path, decoders off
+ *          and all (upstream's 29/10 lesson: never the back door);
+ *   SM     the S-meter the header shows, 0..30 the Kenwood way (S9 at
+ *          15, S9+60 at 30);
+ *   AG     the volume, -60..0 dB as 0..255;
+ *   FW     the filter's width as the BW chip has it.
+ */
+static uint32_t cat_freq_lee(void) { return s_tuned_hz; }
+
+static void cat_freq_pon(uint32_t hz)
+{
+    if (hz != s_tuned_hz) { (void)dial_tune((int64_t)hz); }
+}
+
+static uint8_t cat_modo_lee(void)
+{
+    switch (demod_am_get_mode()) {
+    case DEMOD_MODE_LSB: return (uint8_t)CAT_MODO_LSB;
+    case DEMOD_MODE_USB: return (uint8_t)CAT_MODO_USB;
+    case DEMOD_MODE_NFM:
+    case DEMOD_MODE_WFM: return (uint8_t)CAT_MODO_FM;
+    default:             return (uint8_t)CAT_MODO_AM;      /* AM and SAM */
+    }
+}
+
+static void cat_modo_pon(uint8_t m)
+{
+    demod_mode_t d;
+
+    switch (m) {
+    case CAT_MODO_LSB:  d = DEMOD_MODE_LSB; break;
+    case CAT_MODO_USB:
+    case CAT_MODO_CW:
+    case CAT_MODO_CWR:
+    case CAT_MODO_FSK:
+    case CAT_MODO_FSKR: d = DEMOD_MODE_USB; break;
+    case CAT_MODO_FM:   d = DEMOD_MODE_NFM; break;
+    case CAT_MODO_AM:   d = DEMOD_MODE_AM;  break;
+    default:            return;
+    }
+    if (d != demod_am_get_mode()) {
+        console_printf("  CAT: mode %u\n", (uint32_t)m);
+        radio_mode_set((int)d);         /* RADIO_MODE_* 0..5 are the demodulators */
+    }
+}
+
+static uint8_t cat_smeter_lee(void)
+{
+    uint32_t v = (s_top.s_units <= 9U) ? ((uint32_t)s_top.s_units * 15U + 4U) / 9U
+                                       : 15U + (uint32_t)s_top.over_db / 4U;
+
+    return (uint8_t)((v > 30U) ? 30U : v);
+}
+
+static uint8_t cat_vol_lee(void)
+{
+    return (uint8_t)(((s_vol_db - VOL_MIN_DB) * 255) / (VOL_MAX_DB - VOL_MIN_DB));
+}
+
+static void cat_vol_pon(uint8_t v)
+{
+    (void)radio_vol_set(VOL_MIN_DB + ((int)v * (VOL_MAX_DB - VOL_MIN_DB) + 127) / 255);
+}
+
+static uint16_t cat_ancho_lee(void)
+{
+    uint16_t lo = 0U, hi = 0U;
+
+    if (demod_am_get_mode() == DEMOD_MODE_WFM) {
+        audio_bw_t b = demod_am_get_audio_bw();
+
+        return (b == AUDIO_BW_4K0) ? 15000U : (b == AUDIO_BW_2K3) ? 8000U : 4000U;
+    }
+    if (cw_get_enabled()) { return (uint16_t)(demod_am_get_cw_bw_hz() + 0.5f); }
+    demod_am_get_filtro(demod_am_filtro_familia(), &lo, &hi);
+    return (hi > lo) ? (uint16_t)(hi - lo) : 2300U;    /* never 0: hamlib reads a closed filter */
+}
+
+static const cat_radio_t k_cat_radio = {
+    cat_freq_lee, cat_freq_pon,
+    cat_modo_lee, cat_modo_pon,
+    cat_smeter_lee,
+    cat_vol_lee, cat_vol_pon,
+    cat_ancho_lee
+};
 
 /*
  * THE BIG KNOB'S LONG PRESS - step 74, 28/11/2026. Upstream's "sacame de
@@ -11213,6 +11319,17 @@ int main(void)
                    (uint32_t)SELFTEST);
 
     /*
+     * THE USB DEVICE - step 83: upstream's serial port with its Kenwood
+     * CAT and its audio, with the disk inside (src/usbdisco.c). The CAT's
+     * table first; the device after the radio is up, so a USB that does
+     * not start costs nothing else. USB_AL_ARRANCAR 0 leaves it to the
+     * USB disk row (or swd-call usbdisco_arranca) - the bench's first
+     * flash, before the device had been seen once.
+     */
+    cat_init(&k_cat_radio);
+    if (USB_AL_ARRANCAR) { usbdisco_arranca(); }
+
+    /*
      * THE CONSOLE GOES BUFFERED HERE, and not a line earlier: from now
      * on a byte is queued and UART7's interrupt sends it, instead of the
      * CPU waiting 87 us for each. The status line below is ~300 of them
@@ -11330,6 +11447,7 @@ int main(void)
         menu_info_poll();               /* the Information screen's live rows (step 72) */
         menu_ajustes_poll();            /* Calibrar PPM's live cell (step 73) */
         rf_agc_poll();                  /* OVERLOAD and the RF AGC (step 82) */
+        usbdisco_poll();                /* the CAT, the PC's eject (step 83) */
         if (!pantalla_muda()) {
             rds_marq_poll();            /* the header's RDS strip, in WFM */
             sam_ui_poll();              /* SAM's PPM, and the strip's edge (step 73) */

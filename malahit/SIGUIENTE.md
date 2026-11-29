@@ -4,7 +4,40 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
-## START HERE — 29/11/2026, ~11:50: step 82 (OVERLOAD, the ATT chip, RF AGC) IN FLASH, committed and pushed
+## START HERE — 29/11/2026, ~13:00: step 83 (USB: CAT + sound card + disk at once) IN FLASH, committed and pushed
+
+Step 82 pushed (e423be2). The owner's choice for item 6 (USB CAT): the
+CAT, the sound card and the disk AT ONCE in the application, and a disk in
+the bootloader too, for recovery only. Step 83 - `PORTING.md` 83 - is the
+first half: one composite USB device (upstream's usb_cdc.c + cat.c + the
+disk as a fifth interface), in flash (621 272 bytes, CRC-32 ECEB09E6,
+header step 83, the working tree's), benched on the PC (see PORTING). The
+radio left as found: LSB 7133.0, the disk out, the HackRF off.
+
+**The USB device is always on now** (from boot): ttyACM0 for the CAT,
+"DeepSDR Audio" for WSJT-X, and the disk drive with no medium until
+Settings > Device > USB disk puts it in. The PC's Eject gives it back.
+
+**Bench recipes**: raw CAT - `tools/cat_prueba.py /dev/ttyACM0 "FA;"
+...` (pyserial; the owner is in uucp); the PC's Eject without a file
+manager - `gdbus call --system --dest org.freedesktop.UDisks2
+--object-path /org/freedesktop/UDisks2/drives/DEEPSDR_Radio_Disk_00000001
+--method org.freedesktop.UDisks2.Drive.Eject "{}"`; audio -
+`arecord -D hw:CARD=Audio,DEV=0 -f S16_LE -r 48000 -c 2 -d 10 f.wav`;
+`swd-call ... usbdisco_report` (interrupts, disk, audio gaps, frames
+missed, the slow half's runs).
+
+**Hamlib's rigctl works** (`rigctl -m 2014 -r /dev/ttyACM0`): read and
+set, PORTING 83. WSJT-X not tried.
+
+**Next: step 84, the recovery disk in the bootloader.** The owner's
+gesture: ONE knob held at power-on = the disk (upstream's), BOTH = ROM
+DFU (as now). The bootloader reads ENC_BUT (PA1) DIGITALLY today
+(src/boot.c): only "both" (0.86 V) is a sure 0; the big knob alone (1.96
+V) reads 1 and the small alone (1.05 V) probably 0 - so the bootloader
+needs an ADC read of the ladder (adc.c's classes) to tell them apart.
+
+## 29/11/2026, ~11:50: step 82 (OVERLOAD, the ATT chip, RF AGC) IN FLASH, committed and pushed
 
 Step 81 pushed (df59216). Step 82 - `PORTING.md` 82: upstream's OVERLOAD
 warning (demod_am.c's clip flag, which nobody read here, 3 s hold), the
@@ -260,8 +293,9 @@ way out with a dead touch); here "nothing bound to it yet". ~~Mando
 **Digital**: ~~CW pitch, CW speed, CW auto-lock~~ (done, step 81). RTTY shift/baud are header buttons here, inversion is
 RTTY-L/U; WEFAX lpm is its header button: covered.
 
-**USB CAT**: a Kenwood TS-2000 over a USB serial port (User/cat.c,
-usb_cdc*.c) for WSJT-X, fldigi, hamlib - here USB is the disk only.
+**USB CAT**: ~~a Kenwood TS-2000 over a USB serial port (User/cat.c,
+usb_cdc*.c) for WSJT-X, fldigi, hamlib~~ (step 83, with the sound card
+and the disk at once; the bootloader's recovery disk to come).
 
 **Simplified here, not missing**: SSTV's mode grid (a button cycles
 them), HFDL's channel grid (a button cycles them).
