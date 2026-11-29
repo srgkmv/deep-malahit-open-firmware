@@ -4,7 +4,19 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
-## START HERE — 29/11/2026, ~16:45: steps 84-86 IN FLASH, committed and pushed
+## START HERE — 29/11/2026, ~17:15: step 87 (the waterfall follows the dial) IN FLASH, committed and pushed
+
+Steps 84-86 pushed (c592740). Step 87 - `PORTING.md` 87: the waterfall's
+history moves with the window when the dial moves, so a gone signal's
+trace stays at its frequency. In flash: application step 87 (625 448
+bytes, CRC-32 7DED3E84); the bootloader as before (716624B4). Radio as
+found: LSB 7133.0, waterfall Fast. THE OWNER'S WHIP IS ON THE INPUT now,
+not the HackRF's cable - a HackRF bench needs the cable back.
+
+**The owner tried it: "works so well there is no point in switching it
+off"** - no setting, always on.
+
+## 29/11/2026, ~16:45: steps 84-86 IN FLASH, committed and pushed
 
 Step 86 - `PORTING.md` 86: the power button's short press switches the
 screen AND the touch off - the panel's controller asleep with nothing

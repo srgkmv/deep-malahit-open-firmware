@@ -3333,6 +3333,31 @@ Each step should end with something visible on the radio.
    owner, by hand, 29/11/2026**: the real button, the knobs and the touch
    after waking all as they should; and on a telescopic whip "with the
    screen and the touch off there is much less interference".
+87. **The waterfall follows the dial.** *29/11/2026, the owner's: "a
+   signal seen, gone by the time you tune to it - move the whole waterfall
+   with the knob, tune to the trace still on it, and when it comes back
+   you are nearly on it". Not upstream's, which leaves the history where
+   it was drawn.* The history is in RAM (s_wf: 92 rows x 440 palette
+   indices, blitted whole whenever a row comes down), so in vista_sync() -
+   the one place the window's centre moves - `cascada_sigue()` moves every
+   row by the change over the Hz a pixel covers (left when the window goes
+   up), the uncovered edge the "nothing" colour, and with them, in bins,
+   the frames summed toward the next row and the smoothed trace (no ghost
+   at the old place). Under a pixel is carried (1 kHz is 0.4 px at 1x):
+   the reference is centre x columns, an integer, so slow tuning cannot
+   drift. A move past the window, or a new span (zoom), wipes the history
+   instead. ~40 kB of memmove a move. The knob, a tap, a drag, the keypad,
+   a memory, the CAT - all through vista_sync(); not the audio analyzer.
+   With the NCO the window stands still inside +-80 kHz anyway; its
+   re-parking now shifts too. **On the radio** (the owner's whip on the
+   input, 40 m in the evening; the waterfall at Very slow, ~30 s of
+   history): +30 kHz by radio_sintoniza -> the rows before the move 78 px
+   to the left with a dark strip at the right where the radio had not
+   been looking, every station's line straight across the moment of the
+   move; 7 133 -> 7 049 kHz before it, the same; two moves counted.
+   Speed back to Fast, dial back to 7 133. **The owner, having tried it:
+   "it works so well there is no point in switching it off"** - so no
+   setting: always on.
    Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.

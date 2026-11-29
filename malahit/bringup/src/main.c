@@ -7249,6 +7249,8 @@ static void nco_chip_sync(void)
  * ruler's centre is the window's, and the mark is the dial's distance
  * from it; the ruler drawn again only when it changed.
  */
+static void cascada_sigue(int64_t centro, uint32_t span);   /* step 87, further down */
+
 static void vista_sync(void)
 {
     spec_chrome_t n = s_chrome;
@@ -7275,6 +7277,7 @@ static void vista_sync(void)
     }
     s_marca_px = (int16_t)(((float)((int64_t)s_tuned_hz - centro) * (float)SPC_TRACE_W)
                            / (float)span);
+    cascada_sigue(centro, span);        /* the history follows the window (step 87) */
     n.center_hz = (uint32_t)centro;
     n.span_hz   = span;
     n.demod_px  = s_marca_px;
@@ -9057,6 +9060,103 @@ static void traza_suaviza(const float *db)
         return;
     }
     for (i = 0U; i < PAN_SHOWN; i++) { s_db_traza[i] = a * s_db_traza[i] + b * db[i]; }
+}
+
+/*
+ * THE WATERFALL FOLLOWS THE DIAL - step 87, 29/11/2026, the owner's: "a
+ * signal seen, gone by the time you turn to it - with the waterfall moving
+ * with the knob you tune to its trace, and when it comes back you are
+ * nearly on it". Upstream leaves the history where it was drawn, so after
+ * a turn every old trace sits at a frequency it never had.
+ *
+ * Here the history lives in RAM (s_wf, a ring of palette indices, blitted
+ * whole whenever a row comes down), so following is a memory move: when
+ * the window's centre goes up by d Hz, every row goes LEFT by d over the
+ * Hz a pixel covers, and the edge it uncovers is the "nothing" colour.
+ * So do the two things that would otherwise leave a ghost at the old
+ * place: the frames summed toward the next row (s_wf_sum) and the smoothed
+ * trace (s_db_traza), both in bins. A step under a pixel (1 kHz is 0.4
+ * pixel at 1x) is carried: the reference is kept as Hz x columns, an
+ * integer, so slow tuning never drifts. Further than the window, or a new
+ * span (the zoom), and the history is wiped instead: nothing in it lines
+ * up any more. One call per change of the window - vista_sync(), the one
+ * place the window moves, so the knob, a tap, a drag, the keypad, a
+ * memory and the CAT all get it - and ~40 kB of memmove, microseconds.
+ * The audio analyzer never calls it (vista_sync() returns first): its axis
+ * is audio hertz.
+ */
+static int64_t  s_cs_ref_px;            /* centre x SPC_TRACE_W the rows are aligned to */
+static int64_t  s_cs_ref_bin;           /* centre x PAN_SHOWN the bins are aligned to */
+static uint32_t s_cs_span;              /* 0 = not yet */
+static uint32_t s_cs_movidas;           /* shifts done, for the bench */
+
+static void cascada_limpia(void)
+{
+    memset(s_wf, 0, sizeof s_wf);
+    s_wf_frames = 0U;
+    s_wf_forzar = 1U;
+}
+
+/* d > 0: the content goes left by d (the window went up). */
+static void desplaza_u8(uint8_t *f, uint32_t n, int32_t d)
+{
+    if (d > 0) {
+        memmove(f, f + d, n - (uint32_t)d);
+        memset(f + (n - (uint32_t)d), 0, (uint32_t)d);
+    } else if (d < 0) {
+        memmove(f - d, f, n - (uint32_t)(-d));
+        memset(f, 0, (uint32_t)(-d));
+    }
+}
+
+static void desplaza_f(float *f, uint32_t n, int32_t d, float relleno)
+{
+    uint32_t i;
+
+    if (d > 0) {
+        memmove(f, f + d, (n - (uint32_t)d) * sizeof f[0]);
+        for (i = n - (uint32_t)d; i < n; i++) { f[i] = relleno; }
+    } else if (d < 0) {
+        memmove(f - d, f, (n - (uint32_t)(-d)) * sizeof f[0]);
+        for (i = 0U; i < (uint32_t)(-d); i++) { f[i] = relleno; }
+    }
+}
+
+static void cascada_sigue(int64_t centro, uint32_t span)
+{
+    int64_t dpx, dbin;
+
+    if (span == 0U) { return; }
+    if (span != s_cs_span) {            /* the first call, or the zoom moved */
+        if (s_cs_span != 0U) { cascada_limpia(); }
+        s_cs_span    = span;
+        s_cs_ref_px  = centro * (int64_t)SPC_TRACE_W;
+        s_cs_ref_bin = centro * (int64_t)PAN_SHOWN;
+        return;
+    }
+    dpx  = (centro * (int64_t)SPC_TRACE_W - s_cs_ref_px) / (int64_t)span;   /* whole pixels */
+    dbin = (centro * (int64_t)PAN_SHOWN - s_cs_ref_bin) / (int64_t)span;    /* whole bins */
+    if (dpx == 0 && dbin == 0) { return; }
+
+    if (dpx >= (int64_t)SPC_TRACE_W || dpx <= -(int64_t)SPC_TRACE_W) {
+        cascada_limpia();               /* gone off the window: nothing lines up */
+        s_cs_ref_px  = centro * (int64_t)SPC_TRACE_W;
+        s_cs_ref_bin = centro * (int64_t)PAN_SHOWN;
+        return;
+    }
+    if (dpx != 0) {
+        for (uint32_t r = 0U; r < (uint32_t)SPC_WF_ROWS; r++) {
+            desplaza_u8(&s_wf[r * (uint32_t)SPC_TRACE_W], SPC_TRACE_W, (int32_t)dpx);
+        }
+        s_cs_ref_px += dpx * (int64_t)span;
+        s_wf_forzar = 1U;               /* shown now, not at the next row */
+        s_cs_movidas++;
+    }
+    if (dbin != 0 && dbin < (int64_t)PAN_SHOWN && dbin > -(int64_t)PAN_SHOWN) {
+        desplaza_f(s_wf_sum, PAN_SHOWN, (int32_t)dbin, 0.0f);
+        desplaza_f(s_db_traza, PAN_SHOWN, (int32_t)dbin, (float)s_db_min);
+        s_cs_ref_bin += dbin * (int64_t)span;
+    }
 }
 
 int radio_suav_pct(void) { return (int)s_suav_pct; }
