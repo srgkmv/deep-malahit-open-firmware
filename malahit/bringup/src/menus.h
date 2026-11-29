@@ -157,6 +157,13 @@ uint8_t     radio_ifbw_estrecho(void);
 void        radio_ifbw_pon(uint8_t estrecho);
 uint8_t     radio_rds_ver(void);
 void        radio_rds_ver_pon(uint8_t on);
+/* The audio analyzer (step 79): 0 off, 1..5 = 2400 .. 150 Hz. */
+uint8_t     radio_analiz(void);
+const char *radio_analiz_nombre(void);
+void        radio_analiz_pon(uint8_t n);
+/* The NCO (step 80): the tuner parked, the dial moving by the mix. */
+uint8_t     radio_nco(void);
+void        radio_nco_pon(uint8_t on);
 void        radio_actualiza(uint32_t paso);     /* returns only if the PC has the disk */
 void        menu_actualiza_olvida(void);
 

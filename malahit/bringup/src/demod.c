@@ -687,6 +687,14 @@ SWD_ENTRY void demod_rtty(int variante)
     demod_quieto(0);
 }
 
+/* The mix from the NCO (step 80), every detent: demod_mix() without its
+ * console line. In WFM the demodulator takes no mix, as at a mode change. */
+void demod_mix_pon(int32_t hz)
+{
+    s_mix_hz = hz;
+    if (!s_wfm) { demod_am_set_mix_hz((float)hz); }
+}
+
 SWD_ENTRY void demod_mix(int hz)
 {
     s_mix_hz = (int32_t)hz;

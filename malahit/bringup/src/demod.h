@@ -126,6 +126,7 @@ void demod_quieto(int on);
  * +12000 - the sign is a prediction from the I/Q order, and this is the
  * switch for the bench to settle it. */
 void demod_mix(int hz);
+void demod_mix_pon(int32_t hz);         /* the NCO's, quiet (step 80) */
 
 /* Cost and health, on the console. */
 void demod_report(void);

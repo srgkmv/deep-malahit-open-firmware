@@ -92,10 +92,13 @@
 #include <stdio.h>        /* snprintf(): src/snprintf.c - Calibrar PPM */
 #include "fft.h"          /* ../../User/fft.c - upstream */
 #include "iqbal.h"        /* ../../User/iqbal.c - upstream */
+#include "nco.h"          /* ../../User/nco.c - upstream: NCO_CENTRO_HZ, nco_lo_aparcado() (step 80) */
+#define NCO_OFF_MIN_HZ  NCO_CENTRO_HZ   /* upstream's main.c: the edge's margin */
 #include "gfx2.h"         /* ../../User/gfx2.c  - upstream */
 #include "gfx2_font.h"
 #include "spectrum.h"    /* ../../User/spectrum.c - upstream */
 #include "spec_agc.h"    /* ../../User/spec_agc.c - upstream: Autoescala (step 76) */
+#include "analizador.h"  /* ../../User/analizador.c - upstream: the audio analyzer (step 79) */
 #include "rm68120_ili9488.h"   /* g_lcd_ciclos, and our panel backend */
 
 extern const gfx2_font_t font_ui_14b, font_ui_11, font_num_20;
@@ -5564,6 +5567,19 @@ _Static_assert(PAN_LO + PAN_SHOWN / 2U == PAN_BINS / 2U + PAN_IF_BINS,
 static uint32_t s_lo_off = AM_IF_HZ;    /* dial minus tuner */
 static uint32_t s_pan_lo = PAN_LO;      /* first bin shown */
 
+/*
+ * THE NCO - step 80 (see dial_tune()): where the tuner is parked, asked
+ * and reached, and the dial's distance from it, signed. Without the NCO
+ * the distance is s_lo_off and the tuner follows the dial.
+ */
+static uint8_t  s_nco_on;
+static uint32_t s_sint_pedido;          /* the LO asked of the tuner; 0 = none yet */
+static uint32_t s_sint_hz;              /* the LO it reached (msi001 f_actual) */
+static int32_t  s_off_hz = (int32_t)AM_IF_HZ;   /* dial - tuner */
+static int16_t  s_marca_px;             /* the dial's mark, px from the trace's centre */
+static uint32_t s_zoom_ini;             /* the zoom's first bin shown (zoom_espectro) */
+#define NCO_OFF_MAX_HZ  80000UL         /* the window shows +-84 kHz: the mark stays on it */
+
 static uint32_t lo_off_for(int mode)
 {
     return (mode == (int)DEMOD_MODE_WFM) ? 0U : AM_IF_HZ;
@@ -5972,6 +5988,8 @@ static uint8_t s_autoesc, s_wf_vel;
 static uint8_t s_zoom;               /* step 77 */
 static uint8_t s_wf_forzar;          /* the waterfall's next blit, step 76 */
 static uint8_t s_altavoz_guardado(void);     /* step 78, defined with their page */
+static void    analiz_aplicar(void);         /* step 79 */
+static uint8_t s_analiz;
 static uint8_t s_rds_ver_guardado(void);
 
 static settings_t s_set_saved;      /* what the FRAM holds, or the boot's */
@@ -6006,6 +6024,7 @@ static int settings_same(const settings_t *a, const settings_t *b)
         && a->aj_esc_hi == b->aj_esc_hi && a->aj_zoom == b->aj_zoom
         && a->aj_altavoz == b->aj_altavoz && a->aj_mando == b->aj_mando
         && a->aj_ifbw == b->aj_ifbw && a->aj_rds == b->aj_rds
+        && a->aj_analiz == b->aj_analiz && a->aj_nco == b->aj_nco
         && memcmp(a->qth, b->qth, sizeof a->qth) == 0;
 }
 
@@ -6038,6 +6057,8 @@ static void settings_now(settings_t *out)
     out->aj_mando    = (uint8_t)(encoder_invertido() ? 2U : 1U);
     out->aj_ifbw     = (uint8_t)((demod_am_get_wfm_ifbw() == WFM_IFBW_NARROW) ? 2U : 1U);
     out->aj_rds      = (uint8_t)(s_rds_ver_guardado() ? 2U : 1U);
+    out->aj_analiz   = (uint8_t)(s_analiz + 1U);                   /* step 79 */
+    out->aj_nco      = (uint8_t)(s_nco_on ? 2U : 1U);              /* step 80 */
     {
         /* the locator in force (src/qth.c), zeros past its end or none */
         const char *g = ft8_decoder_get_own_grid();
@@ -7100,6 +7121,92 @@ static void rds_modo(void)
     s_top.rds_nombre = 0;
 }
 
+/*
+ * THE I/Q CORRECTOR LEARNS ONLY OFF THE CENTRE - upstream's
+ * espejo_aprende_refresca() (step 80): its estimator needs the signal
+ * displaced from the LO; in WFM, or with the NCO's dial within
+ * NCO_CENTRO_HZ of the tuner, it would learn a false imbalance. What it
+ * learnt is still applied; only the learning stops.
+ */
+static void espejo_aprende_refresca(void)
+{
+    int32_t off = s_off_hz;
+
+    if (off < 0) { off = -off; }
+    iqbal_aprende((uint8_t)(s_lo_off != 0U && off >= (int32_t)NCO_CENTRO_HZ));
+}
+
+/* The NCO's chip: upstream's "+23k" - the dial's distance from the
+ * parked LO - only when its text changes. */
+static char s_top_nco_off[12];
+
+static void nco_chip_sync(void)
+{
+    char    t[12];
+    int32_t d = s_off_hz;
+
+    s_top.nco_on = (uint8_t)(s_nco_on && s_lo_off != 0U);
+    if (!s_top.nco_on) {
+        if (s_top.nco_off != 0) { s_top.nco_off = 0; ui_top_draw_status(&s_top); }
+        return;
+    }
+    /* src/snprintf.c has no %c: the sign by hand */
+    t[0] = (d >= 0) ? '+' : '-';
+    (void)snprintf(t + 1, sizeof t - 1U, "%dk", (int)(((d < 0) ? -d : d) + 500) / 1000);
+    if (s_top.nco_off != 0 && strcmp(t, s_top_nco_off) == 0) { return; }
+    memcpy(s_top_nco_off, t, sizeof t);
+    s_top.nco_off = s_top_nco_off;
+    if (!pantalla_muda()) { ui_top_draw_status(&s_top); }
+}
+
+/*
+ * WHAT THE RF PANEL SHOWS, AND WHERE THE DIAL IS ON IT (step 80). At 1x
+ * the window is the dial's (PAN_LO, the tuner s_lo_off below) or, with
+ * the NCO, the parked tuner's (centred on its DC, PAN_LO_WFM) - then the
+ * waterfall stays put and the mark walks. Zoomed, the window follows the
+ * dial as upstream's does, held inside the band at its edges. The
+ * ruler's centre is the window's, and the mark is the dial's distance
+ * from it; the ruler drawn again only when it changed.
+ */
+static void vista_sync(void)
+{
+    spec_chrome_t n = s_chrome;
+    uint32_t span = PAN_SHOWN_HZ >> s_zoom;
+    int64_t  centro;
+
+    if (analiz_activo()) { return; }    /* eje_pon(): audio hertz */
+    if (s_zoom == 0U) {
+        s_pan_lo = (s_nco_on && s_lo_off != 0U) ? PAN_LO_WFM
+                 : (s_lo_off ? PAN_LO : PAN_LO_WFM);
+        centro = (int64_t)s_sint_hz
+               + ((int64_t)(s_pan_lo + PAN_SHOWN / 2U) - (int64_t)(PAN_BINS / 2U)) * (int64_t)PAN_BIN_HZ;
+    } else {
+        uint32_t m   = (uint32_t)PAN_BINS << s_zoom;
+        float    bin = (float)PAN_BIN_HZ / (float)(1U << s_zoom);
+        int32_t  c   = (int32_t)(m / 2U) + (int32_t)((float)s_off_hz / bin);
+        int32_t  ini = c - (int32_t)(PAN_SHOWN / 2U);
+
+        if (ini < 0) { ini = 0; }
+        if (ini > (int32_t)(m - PAN_SHOWN)) { ini = (int32_t)(m - PAN_SHOWN); }
+        s_zoom_ini = (uint32_t)ini;
+        centro = (int64_t)s_sint_hz
+               + (int64_t)(((float)ini + (float)(PAN_SHOWN / 2U) - (float)(m / 2U)) * bin);
+    }
+    s_marca_px = (int16_t)(((float)((int64_t)s_tuned_hz - centro) * (float)SPC_TRACE_W)
+                           / (float)span);
+    n.center_hz = (uint32_t)centro;
+    n.span_hz   = span;
+    n.demod_px  = s_marca_px;
+    n.eje_en_hz = 0U;
+    if (spec_chrome_ruler_changed(&s_chrome, &n)) {
+        s_chrome = n;
+        if (menu_open_id() == MENU_NONE && !digi_en_pantalla() && !pantalla_muda()) {
+            spec_chrome_draw_ruler(&s_chrome);
+        }
+    }
+    s_chrome = n;
+}
+
 static int dial_tune(int64_t dial_hz)
 {
     if (dial_hz < (int64_t)TUNE_MIN_HZ) { dial_hz = (int64_t)TUNE_MIN_HZ; }
@@ -7113,15 +7220,34 @@ static int dial_tune(int64_t dial_hz)
      * - note, and write at once. Nothing may come between the note and
      * the write; that interval is what the window was measured from.
      */
-    if (sai1_dma_running() && am_enabled()) {
-        uint32_t t0 = board_millis();
+    /*
+     * WHERE THE TUNER GOES. Without the NCO, s_lo_off below the dial, as
+     * always. With it (step 80, outside WFM), upstream's parking rule
+     * (User/nco.c, nco_lo_aparcado()): the tuner stays where it is while
+     * the dial is within NCO_OFF_MAX_HZ of it - the mix moves instead -
+     * and is parked again past that, at the far end so the whole window
+     * lies ahead. The first parking is s_lo_off below, so switching the
+     * NCO on moves nothing.
+     */
+    uint8_t  nco = (uint8_t)(s_nco_on && s_lo_off != 0U);
+    uint32_t lo  = nco ? nco_lo_aparcado((uint32_t)dial_hz, s_sint_pedido, AM_IF_HZ,
+                                         NCO_OFF_MIN_HZ, NCO_OFF_MAX_HZ)
+                       : (uint32_t)dial_hz - s_lo_off;
 
-        while (!am_retune_ok() && (board_millis() - t0) < 3U) { }
-        am_retune_note();
-    }
+    if (lo != s_sint_pedido) {
+        if (sai1_dma_running() && am_enabled()) {
+            uint32_t t0 = board_millis();
 
-    if (msi001_retune((uint32_t)dial_hz - s_lo_off) != MSI_OK) {
-        return 0;
+            while (!am_retune_ok() && (board_millis() - t0) < 3U) { }
+            am_retune_note();
+        }
+        if (msi001_retune(lo) != MSI_OK) {
+            /* the bottom of the AM band: the classic place, if that works */
+            lo = (uint32_t)dial_hz - s_lo_off;
+            if (!nco || msi001_retune(lo) != MSI_OK) { return 0; }
+        }
+        s_sint_pedido = lo;
+        s_sint_hz     = msi001_last_plan()->f_actual;
     }
 
     const msi_plan_t *kp = msi001_last_plan();
@@ -7131,18 +7257,27 @@ static int dial_tune(int64_t dial_hz)
      * it was asked for. They agree to 0 Hz on this board (step 5) and
      * printing the request would hide the day they stop agreeing. The
      * synthesiser reached the TUNER's frequency; the dial is the same
-     * fixed offset above it.
+     * fixed offset above it. With the NCO the dial is the request itself
+     * - the mix reaches any hertz, and is set from the tuner's ACTUAL
+     * frequency.
      */
-    s_tuned_hz = kp->f_actual + s_lo_off;
+    if (nco) {
+        s_tuned_hz = (uint32_t)dial_hz;
+        s_off_hz   = (int32_t)(s_tuned_hz - s_sint_hz);
+        demod_mix_pon(s_off_hz);
+    } else {
+        s_tuned_hz = s_sint_hz + s_lo_off;
+        if (s_off_hz != (int32_t)s_lo_off && s_lo_off != 0U) { demod_mix_pon((int32_t)s_lo_off); }
+        s_off_hz   = (int32_t)s_lo_off;
+    }
+    espejo_aprende_refresca();
     ui_fmt_khz(s_tuned_hz, s_freq_txt, sizeof s_freq_txt);
     ui_top_draw_freq(&s_top);
+    nco_chip_sync();
 
-    /* The ruler is centred on the dial, and so is the window of bins
-     * the loop draws (PAN_LO). */
-    s_chrome.center_hz = s_tuned_hz;
-    if (menu_open_id() == MENU_NONE && !digi_en_pantalla()) {
-        spec_chrome_draw(&s_chrome);
-    }
+    /* The ruler and the window (vista_sync(), step 80): centred on the
+     * dial, or with the NCO on the parked tuner, the mark moving. */
+    vista_sync();
 
     /*
      * The band filter follows the frequency, or the signal goes away at
@@ -7349,6 +7484,21 @@ void radio_rds_ver_pon(uint8_t on)
         s_top.rds_nombre = 0;
         if (!pantalla_muda()) { ui_top_draw_rds(&s_top); }
     }
+}
+
+/*
+ * THE NCO SWITCHED (step 80, upstream's nco_conmutar()): the dial tuned
+ * again where it is - on, the tuner stays parked where it was (nothing
+ * moves); off, it goes back s_lo_off below the dial.
+ */
+uint8_t radio_nco(void) { return s_nco_on; }
+
+void radio_nco_pon(uint8_t on)
+{
+    s_nco_on = on ? 1U : 0U;
+    (void)dial_tune((int64_t)s_tuned_hz);
+    nco_chip_sync();
+    console_printf("  NCO %s\n", s_nco_on ? "on" : "off");
 }
 
 /*
@@ -8198,9 +8348,9 @@ static void zoom_espectro(void)
         }
     }
 
-    /* the dial: s_lo_off above the tuner's DC, 32 x N bins with the IF */
-    c   = m / 2U + (uint32_t)(s_lo_off / ((float)PAN_BIN_HZ / (float)(1U << s_zoom)));
-    ini = c - PAN_SHOWN / 2U;
+    /* the window: vista_sync()'s, on the dial and inside the band */
+    (void)c;
+    ini = s_zoom_ini;
     for (i = 0U; i < PAN_SHOWN; i++) {
         uint32_t n = ((ini + i) + m / 2U) & (m - 1U);    /* undo the shift */
 
@@ -8220,10 +8370,102 @@ uint8_t radio_zoom(void) { return s_zoom; }
 void radio_zoom_pon(uint8_t z)
 {
     s_zoom = (z <= 3U) ? z : 0U;
-    s_chrome.span_hz = PAN_SHOWN_HZ >> s_zoom;
+    vista_sync();                       /* the window, the ruler, the mark (step 80) */
     s_db_traza_lista = 0U;              /* a new picture: no blend with the old */
     s_wf_frames = 0U;
     if (menu_open_id() == MENU_NONE && !digi_en_pantalla()) { spec_chrome_draw(&s_chrome); }
+}
+
+/*
+ * ANALIZADOR - step 79, 29/11/2026. Upstream's audio analyzer
+ * (User/analizador.c in place; its main.c: k_analiz_nombres[],
+ * analiz_aplicar(), the chrome in hertz): the panel shows the spectrum of
+ * what goes to the speaker - after the filter, before the AGC, fed by
+ * demod_am.c - instead of the RF, at 2400 / 1200 / 600 / 300 / 150 Hz.
+ * This port's demodulator runs at upstream's 96 kHz, so the five ranges
+ * are upstream's own; its FFT is 512 points (upstream's 256), so the
+ * bins are twice as fine and a window takes twice as long. Not in WFM,
+ * whose path does not feed it (upstream's rule): there the RF comes back
+ * and the setting waits. While it runs: no stations' labels, no tap or
+ * drag tuning, no RF zoom - the ruler is in hertz of audio. The I/Q
+ * corrector's mirror is read off the 1x RF spectrum, which keeps running
+ * underneath here: upstream's shared array is why it had to stop its
+ * measurement during the analyzer; this port has none to stop.
+ *
+ * Restarted with interrupts masked for its few microseconds: analiz_feed()
+ * runs in the SAI's DMA interrupt on the same queues analiz_start() clears
+ * (upstream unhooks its block hook for the same reason).
+ */
+static uint8_t s_analiz;                /* 0 off, 1..5 = ANALIZ_* + 1 */
+static float   s_ana_bins[FFT_BINS_USEFUL];
+static float   s_db_ana[PAN_SHOWN];
+
+static const texto_t k_analiz_nombres[ANALIZ_N + 1U] = {     /* upstream's */
+    T("Apagado", "Off"), T("2400 Hz", "2400 Hz"), T("1200 Hz", "1200 Hz"),
+    T("600 Hz", "600 Hz"), T("300 Hz", "300 Hz"), T("150 Hz", "150 Hz")
+};
+
+/* The ruler for what is drawn: audio hertz, or the RF window. */
+static void eje_pon(void)
+{
+    if (analiz_activo()) {
+        uint32_t tope = (uint32_t)analiz_tope_hz();
+
+        s_chrome.center_hz = tope / 2U;
+        s_chrome.span_hz   = (tope > 0U) ? tope : 1U;
+        s_chrome.demod_px  = (int16_t)SPC_TRACE_W;     /* no mark: off the ruler */
+        s_chrome.eje_en_hz = 1U;
+    } else {
+        s_chrome.eje_en_hz = 0U;
+        vista_sync();                   /* the RF window and the dial's mark (step 80) */
+    }
+}
+
+static void analiz_aplicar(void)
+{
+    __disable_irq();
+    if (s_analiz == 0U || demod_am_get_mode() == DEMOD_MODE_WFM) {
+        analiz_stop();
+    } else {
+        analiz_start(demod_am_get_active_fs_hz());
+        analiz_zoom((analiz_zoom_t)(s_analiz - 1U));
+    }
+    __enable_irq();
+    {
+        uint32_t i;
+
+        for (i = 0U; i < PAN_SHOWN; i++) { s_db_ana[i] = s_db_min; }
+    }
+    s_db_traza_lista = 0U;
+    s_wf_frames = 0U;
+    eje_pon();
+    if (menu_open_id() == MENU_NONE && !digi_en_pantalla() && !pantalla_muda()) {
+        spec_chrome_draw(&s_chrome);
+    }
+}
+
+uint8_t     radio_analiz(void) { return s_analiz; }
+const char *radio_analiz_nombre(void) { return k_analiz_nombres[s_analiz][idioma()]; }
+
+void radio_analiz_pon(uint8_t n)
+{
+    s_analiz = (n <= (uint8_t)ANALIZ_N) ? n : 0U;
+    analiz_aplicar();
+    console_printf("  analyzer: %s\n", k_analiz_nombres[s_analiz][IDIOMA_EN]);
+}
+
+/* A finished window, stretched over the PAN_SHOWN columns the RF uses -
+ * so the trace, the scale, the waterfall and the auto-scale need nothing
+ * of their own (upstream draws analiz_bins_utiles() bins the same way). */
+static void analiz_ventana(void)
+{
+    uint32_t i, n = analiz_bins_utiles();
+
+    if (!analiz_listo()) { return; }
+    analiz_bins(s_ana_bins);
+    for (i = 0U; i < PAN_SHOWN; i++) {
+        s_db_ana[i] = s_ana_bins[(i * n) / PAN_SHOWN];
+    }
 }
 
 /*
@@ -8513,6 +8755,7 @@ void radio_mode_set(int mode)
         if (off != s_lo_off) {
             s_lo_off = off;
             s_pan_lo = off ? PAN_LO : PAN_LO_WFM;
+            s_sint_pedido = 0U;         /* in or out of WFM: the NCO parks afresh (step 80) */
             if (!dial_tune((int64_t)s_tuned_hz)) {
                 console_printf("  *** the tuner refused %u Hz for %s ***\n",
                                s_tuned_hz - off, radio_mode_name(radio_mode_get()));
@@ -8521,6 +8764,7 @@ void radio_mode_set(int mode)
         }
     }
     rds_modo();                         /* on in WFM, off elsewhere */
+    if (s_analiz != 0U) { analiz_aplicar(); }   /* stops in WFM, back out of it (step 79) */
     s_top.mode = mode_chip();
     top_sync_chips();                   /* the filter family follows the mode */
     ui_top_draw(&s_top);
@@ -9095,6 +9339,7 @@ static int spec_en_zona(uint16_t x, uint16_t y)
 
 static void spec_tap_tune(uint16_t x)
 {
+    if (analiz_activo()) { return; }    /* audio on the panel: nothing to tune (step 79) */
     int32_t  px = (int32_t)x - (int32_t)SPC_TRACE_X;
     int      m  = radio_mode_get();
     uint8_t  eng = 0U;
@@ -9115,7 +9360,7 @@ static void spec_tap_tune(uint16_t x)
     } else {
         b = bin;
     }
-    f = (int64_t)s_tuned_hz           /* a bin is PAN_BIN_HZ / N under the zoom (step 77) */
+    f = (int64_t)s_chrome.center_hz   /* the window's centre: the dial, or the parked NCO's (step 80) */
       + (int64_t)(((double)b - (double)(PAN_SHOWN / 2U)) * (double)PAN_BIN_HZ
                   / (double)(1U << s_zoom));
 
@@ -9146,6 +9391,7 @@ static void spec_tap_tune(uint16_t x)
 
 static void spec_drag_tune(uint16_t x, uint16_t prev_x)
 {
+    if (analiz_activo()) { return; }    /* step 79 */
     int32_t dx   = (int32_t)x - (int32_t)prev_x;
     float   step = (float)TUNE_STEP_HZ;
     int32_t steps;
@@ -9369,6 +9615,8 @@ static void ui_touch(void)
             /* What upstream does with them (its ui_top tap handling). */
             if (h == UI_TOP_HIT_AGC) { agc_cycle(); return; }
             if (h == UI_TOP_HIT_BW)  { bw_cycle();  return; }
+            /* upstream's: the NCO chip's tap switches it (step 80) */
+            if (h == UI_TOP_HIT_NCO) { radio_nco_pon((uint8_t)!s_nco_on); return; }
             /* upstream's: the MUTED chip's tap gives the speaker back (step 78) */
             if (h == UI_TOP_HIT_SPK) { radio_altavoz_pon((uint8_t)!s_altavoz); return; }
             /* JMP (step 62): upstream's jmp_conmutar() - not without a
@@ -10487,6 +10735,10 @@ int main(void)
             console_printf("            rotates the station back to zero.\n\n");
         }
         ui_init_state(cp->f_actual + s_lo_off);
+        s_sint_pedido = boot_dial - s_lo_off;   /* where the tuner is (step 80) */
+        s_sint_hz     = cp->f_actual;
+        s_off_hz      = (int32_t)s_lo_off;
+        vista_sync();
     } else {
         /* The tuner stayed where the spectrum test left it, so the dial
          * is 12 kHz above THAT - the same relation, on whatever it has. */
@@ -10636,6 +10888,15 @@ int main(void)
         if (s_boot_set.aj_mando == 2U) { encoder_invertido_pon(1U); }
         if (s_boot_set.aj_ifbw == 2U)  { demod_am_set_wfm_ifbw(WFM_IFBW_NARROW); }
         if (s_boot_set.aj_rds == 1U)   { s_rds_ver = 0U; }
+        if (s_boot_set.aj_nco == 2U) {  /* step 80: parked where the boot put the tuner */
+            s_nco_on = 1U;
+            vista_sync();
+            nco_chip_sync();
+        }
+        if (s_boot_set.aj_analiz >= 2U && s_boot_set.aj_analiz <= (uint8_t)ANALIZ_N + 1U) {
+            s_analiz = (uint8_t)(s_boot_set.aj_analiz - 1U);
+            analiz_aplicar();           /* after the mode: not in WFM (step 79) */
+        }
         if (s_boot_set.aj_altavoz == 1U) {
             s_altavoz = 0U;
             GPIOE->BSRR = (1UL << (1U + 16U));
@@ -11053,7 +11314,10 @@ int main(void)
         /* The zoom (step 77): its own long FFT of the same capture. */
         const float *ventana = &s_db[s_pan_lo];
 
-        if (s_zoom != 0U) {
+        if (analiz_activo()) {          /* the audio instead (step 79) */
+            analiz_ventana();
+            ventana = s_db_ana;
+        } else if (s_zoom != 0U) {
             zoom_espectro();
             ventana = s_db_zoom;
         }
@@ -11067,12 +11331,14 @@ int main(void)
             /* The stations' names over the trace (step 61, rotulos.c):
              * the list for this window, and spectrum_draw()'s hook. The
              * window is the ruler's - s_chrome's centre and span. */
-            rotulos_antes(s_chrome.center_hz, s_chrome.span_hz, s_tuned_hz);
+            uint8_t rf = (uint8_t)!analiz_activo();     /* no stations on audio */
+
+            if (rf) { rotulos_antes(s_chrome.center_hz, s_chrome.span_hz, s_tuned_hz); }
             escala_eje_sync();          /* the dB axis, if the scale moved its labels */
             spectrum_draw(s_db_traza, PAN_SHOWN,
                           SPC_TRACE_X, SPC_TRACE_Y, SPC_TRACE_W, SPC_TRACE_H,
-                          s_db_min, s_db_max, 0, 0U, 0, 0);
-            rotulos_despues();
+                          s_db_min, s_db_max, rf ? s_marca_px : 0, 0U, 0, 0);
+            if (rf) { rotulos_despues(); }
         } else if (menu_open_id() == MENU_NONE) {
             digi_dibuja();              /* the scope and the text, step 42 */
         }

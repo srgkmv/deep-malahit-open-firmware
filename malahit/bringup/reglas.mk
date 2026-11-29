@@ -239,6 +239,8 @@ UPSTREAM_SOURCES += $(UPSTREAM_DIR)/spectrum.c
 # spec_agc.c  upstream's Autoescala (step 76): percentiles of the trace -> the
 #             dB window drawn
 UPSTREAM_SOURCES += $(UPSTREAM_DIR)/spec_agc.c
+# analizador.c  upstream's audio analyzer (step 79): demod_am.c feeds it
+UPSTREAM_SOURCES += $(UPSTREAM_DIR)/analizador.c
 #
 # THE SCREEN AROUND THE SPECTRUM - step 7's last three files.
 #

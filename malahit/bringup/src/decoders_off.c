@@ -55,7 +55,7 @@
 
 /* ais_modo_activo, ais_modo_mete: the real ones since 24/11/2026 (ais_*.c, step 55) */
 /* ale_modo_activo, ale_modo_mete: the real ones since 22/11/2026 (ale_*.c, step 51) */
-OFF_U32(analiz_activo,      analiz_feed)
+/* analiz_activo, analiz_feed: the real ones since 29/11/2026 (analizador.c, step 79) */
 /* ax25_activo, ax25_process: the real ones since 23/11/2026 (ax25.c, step 54) */
 /* dsc_activo, dsc_process: the real ones since 22/11/2026 (dsc.c, step 46) */
 /* ft8_modo_activo, ft8_modo_come: the real ones since 25/11/2026 (ft8_*.c, Ft8Lib, step 57) */

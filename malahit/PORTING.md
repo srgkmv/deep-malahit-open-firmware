@@ -3029,6 +3029,55 @@ Each step should end with something visible on the radio.
    step 69's RDS bench (28/11 ~16:04) sent the generator's CT unaligned
    and the radio took it ("rds: reloj puesto en hora (grupo limpio), 14:06
    UTC") - not this step's; `tools/hora_pc.sh` put it back (-2 ms).
+79. **Analizador.** *29/11/2026, from flash, item 5 of the review, fourth
+   part (first half)*. Upstream's audio analyzer, `User/analizador.c` in
+   place of its stub (decoders_off.c), fed by demod_am.c after the filter
+   and before the AGC: the panel shows the speaker's spectrum at 2400 /
+   1200 / 600 / 300 / 150 Hz - upstream's own five, this demodulator
+   running at upstream's 96 kHz - with bins twice as fine (a 512-point
+   FFT where upstream's is 256). The window's bins stretched over the
+   PAN_SHOWN columns the RF uses, so the trace, the scales, the
+   auto-scale and the waterfall take it as they are; the ruler in hertz
+   (upstream's chrome: centre half the top, `eje_en_hz`); no stations'
+   labels, no tap or drag tuning, no RF zoom while it shows; not in WFM
+   (upstream's rule: that path does not feed it) - the RF comes back and
+   the setting waits. The I/Q corrector's mirror measure goes on: it
+   reads the 1x RF spectrum, which still runs (upstream had to stop it,
+   its array being the analyzer's). Restarted with interrupts masked
+   (analiz_feed() runs in the DMA interrupt; upstream unhooks its block
+   hook). The centre mark spectrum_draw() always draws stays, as in
+   upstream's. FRAM v5 byte 64. **On the radio** with a HackRF carrier at
+   dial + 1 kHz in USB: 2400 Hz -> the tone at ~1010 Hz, 1200 Hz -> the
+   same, finer; WFM -> the RF and its labels; back to USB -> the audio.
+80. **NCO tuning.** *29/11/2026, from flash, item 5 of the review, fourth
+   part (second half)*. Upstream's (its main.c lo_para_sintonia(),
+   nco_conmutar(), the NCO chip; `User/nco.c` nco_lo_aparcado(), already
+   compiled for demod_am.c's mix): with it on, outside WFM, the tuner is
+   PARKED and a detent moves only the digital mix (`demod_mix_pon()`, the
+   distance dial - tuner, signed, from the tuner's actual frequency); past
+   80 kHz - upstream's 90 at 192 kHz, cut so the mark stays on this
+   port's +-84 kHz window - upstream's rule parks it again at the far end,
+   the whole window ahead; the first parking is the usual 12 kHz, so
+   switching it on moves nothing in the radio. **The display** (vista_sync(),
+   one place for the window, the ruler's centre and the dial's mark): at
+   1x the window is the parked tuner's and the mark walks over a still
+   waterfall; zoomed it follows the dial as upstream's zoom does, held
+   inside the band at its edges; without the NCO, the dial-centred window
+   of before. The mark is spectrum_draw()'s centre-mark offset and the
+   ruler's demod_px; a tap lands on the window's centre plus the pixel.
+   Upstream's mirror-learning gate (espejo_aprende_refresca()): the I/Q
+   corrector learns only with the signal NCO_CENTRO_HZ or more off the LO
+   and never in WFM - new here in WFM too, upstream's rule. Leaving WFM
+   parks afresh, not on the dial. The chip "NCO +12k" (its tap switches
+   it); with it the knob pill's name gives way ("T.") - upstream's
+   priority: the status chips stay, the name shortens. FRAM v5 byte 65.
+   **On the radio** with a HackRF carrier at 7 880.1 kHz: on -> the window
+   on the tuner (7 866), the mark at 7 878, "+12k"; the dial +20 kHz ->
+   window and carrier still, the mark moved; kept across a reset; +92 kHz
+   -> parked again ahead (window 8 052, "-74k"); back -> parked below
+   (7 804, "+74k"); zoom 2x held at the band's edge with the mark off
+   centre, 8x centred; a tap on the carrier "on the signal, 7 879 287 Hz";
+   off -> the classic view.
    Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.

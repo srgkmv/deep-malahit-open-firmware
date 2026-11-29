@@ -110,6 +110,8 @@ typedef struct {
     uint8_t  aj_mando;      /* v5 byte 61: big knob 1 normal / 2 reversed; 0 = normal */
     uint8_t  aj_ifbw;       /* v5 byte 62: WFM IF 1 = 96 kHz / 2 = 80 kHz; 0 = 96 */
     uint8_t  aj_rds;        /* v5 byte 63: RDS 1 off / 2 on; 0 = not stored (on) */
+    uint8_t  aj_analiz;     /* v5 byte 64: analyzer 0..5 + 1; 0 = not stored (off) - step 79 */
+    uint8_t  aj_nco;        /* v5 byte 65: NCO 1 off / 2 on; 0 = not stored (off) - step 80 */
 } settings_t;
 
 #define SET_AJ_NB_MASK      0x03U   /* blanker level 0-3 */

@@ -367,7 +367,7 @@ typedef enum {
     AJ_IDIOMA, AJ_BRILLO, AJ_ESTEREO,
     AJ_HORA, AJ_QTH, AJ_USB, AJ_BD, AJ_INFO, AJ_CAL_PPM, AJ_ACTUALIZA,
     AJ_ESCALA, AJ_AUTOESC, AJ_CONTORNO, AJ_CASCADA, AJ_ZOOM,
-    AJ_REPOSO, AJ_ALTAVOZ, AJ_MANDO, AJ_IFBW, AJ_RDS
+    AJ_REPOSO, AJ_ALTAVOZ, AJ_MANDO, AJ_IFBW, AJ_RDS, AJ_ANALIZ, AJ_NCO
 } aj_id_t;
 
 /*
@@ -421,6 +421,8 @@ static const struct { texto_t nombre; uint8_t pag; uint8_t id; } k_aj[] = {
     { T("Contorno", "Contour"),        AJ_PAG_ESPECTRO, AJ_CONTORNO },
     { T("Puente", "Bridge"),           AJ_PAG_ESPECTRO, AJ_PUENTE },
     { T("Cascada", "Waterfall"),       AJ_PAG_ESPECTRO, AJ_CASCADA },
+    { T("Analizador", "Analyzer"),     AJ_PAG_ESPECTRO, AJ_ANALIZ },  /* step 79 */
+    { T("NCO", "NCO"),                 AJ_PAG_ESPECTRO, AJ_NCO    },  /* step 80 */
     { T("RDS", "RDS"),                 AJ_PAG_DIGITAL,  AJ_RDS    },   /* upstream's, step 78: before the clock */
     { T("Hora por radio", "Radio clock"), AJ_PAG_DIGITAL, AJ_HORA },  /* upstream's, step 56 */
     /* upstream's order (step 78): Altavoz, Filtro FM, QTH, Mando, Idioma */
@@ -642,6 +644,8 @@ static const char *aj_valor(uint8_t id)
     case AJ_MANDO:   return radio_mando() ? tr("Invertido", "Reversed") : tr("Normal", "Normal");
     case AJ_IFBW:    return radio_ifbw_estrecho() ? "80 kHz" : "96 kHz";
     case AJ_RDS:     return radio_rds_ver() ? tr("Activo", "On") : tr("Apagado", "Off");
+    case AJ_ANALIZ:  return radio_analiz_nombre();
+    case AJ_NCO:     return radio_nco() ? tr("Activo", "On") : tr("Apagado", "Off");   /* upstream's words */
     case AJ_USB:
         return !usbdisco_activo() ? tr("Apagado", "Off")
              : usbdisco_con_pc()  ? tr("Con el PC", "PC")
@@ -916,6 +920,8 @@ static void aj_toca(uint8_t id)
     case AJ_MANDO:    radio_mando_pon((uint8_t)!radio_mando()); break;
     case AJ_IFBW:     radio_ifbw_pon((uint8_t)!radio_ifbw_estrecho()); break;
     case AJ_RDS:      radio_rds_ver_pon((uint8_t)!radio_rds_ver()); break;
+    case AJ_ANALIZ:   radio_analiz_pon((uint8_t)((radio_analiz() + 1U) % 6U)); break;   /* upstream's: off, 2400 ... 150, off */
+    case AJ_NCO:      radio_nco_pon((uint8_t)!radio_nco()); break;
     case AJ_CONTORNO:
         radio_contorno_pon((uint8_t)((radio_contorno() + 1U) % (SPECTRUM_LINE_SMOOTH_MAX + 1U)));
         break;

@@ -4,7 +4,23 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
-## START HERE — 29/11/2026, ~01:00: step 78 (Reposo, Altavoz, Mando, Filtro FM, RDS; FRAM v5) IN FLASH, committed and pushed
+## START HERE — 29/11/2026, ~00:15: steps 79 (Analizador) and 80 (NCO) IN FLASH, committed and pushed
+
+Step 78 pushed (27cc3c0). Steps 79 and 80 - `PORTING.md` 79, 80: the
+audio analyzer (upstream's analizador.c in place) and NCO tuning
+(upstream's parking rule; vista_sync() is now the one place for the RF
+window, the ruler's centre and the dial's mark) - in flash (612 600
+bytes, CRC-32 48396F6F, step 80, the working tree's), benched with a
+HackRF carrier; the radio left in USB 7878.1 kHz, analyzer off, NCO off,
+zoom 1x, the HackRF off. Session closed here (the owner: context full);
+NEXT SESSION = item 5 part (5), the CW settings.
+
+FRAM v5 bytes 64 (analyzer) and 65 (NCO) used; 66-123 free.
+
+Item 5's parts left: (5) CW pitch, speed, auto-lock; (6) the OVR chip,
+the ATT chip's tap, RF AGC.
+
+## 29/11/2026, ~01:00: step 78 (Reposo, Altavoz, Mando, Filtro FM, RDS; FRAM v5) IN FLASH, committed and pushed
 
 Step 77 pushed (132af9a). Step 78 - `PORTING.md` 78 - in flash (608 960
 bytes, CRC-32 34FABA14, step 78, the working tree's), benched over SWD
@@ -189,7 +205,7 @@ update.bin from the disk (User/cargador.c, boot/). Here: SWD or ROM DFU.
 For a closed radio this matters.
 
 **Radio**: ~~Calibrar PPM~~ (done, step 73: the frequency calibration
-from a SAM lock on an AM carrier); NCO
+from a SAM lock on an AM carrier); ~~NCO~~ (done, step 80)
 tuning (setting + header chip: tune inside the I/Q band without moving
 the LO); RF AGC and Gain (upstream's PGA; here manual ATT and preamp);
 the ATT chip's tap; ~~Altavoz + the SPK chip (speaker amp off)~~; the OVR
@@ -198,7 +214,7 @@ chip; ~~Filtro FM (WFM IF 80/96 kHz); RDS on/off~~ (done, step 78).
 **Spectrum and screen**: ~~Zoom 1-8x~~ (done, step 77); ~~Escala (dB range) and Autoescala;
 Contorno (line smoothing passes); Cascada (waterfall speed, 5 steps)~~
 (done, step 76);
-Analizador (the audio spectrum at 2400..150 Hz instead of RF); ~~Reposo
+~~Analizador (the audio spectrum at 2400..150 Hz instead of RF)~~ (done, step 79); ~~Reposo
 (screen sleep)~~ (done, step 78).
 
 **Controls**: ~~the big knob's LONG PRESS~~ (done, step 74) - upstream's "get me out": knob

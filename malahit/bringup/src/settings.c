@@ -241,7 +241,9 @@ typedef struct {
  *  61  Mando: 1 normal, 2 reversed; 0 = not stored (normal)
  *  62  Filtro FM (WFM's IF): 1 = 96 kHz, 2 = 80 kHz; 0 = not stored (96)
  *  63  RDS: 1 off, 2 on; 0 = not stored (on)
- *  64..123  zero - room: a field added there reads 0 from a record
+ *  64  Analizador: 0 off, 1..5 the ranges, + 1; 0 = not stored (off) - step 79
+ *  65  NCO: 1 off, 2 on; 0 = not stored (off) - step 80
+ *  66..123  zero - room: a field added there reads 0 from a record
  *           written before it, so 0 must mean "not stored"
  *  124 CRC-32 of bytes 0-123
  */
@@ -256,7 +258,9 @@ typedef struct {
     uint8_t  mando;
     uint8_t  ifbw;
     uint8_t  rds;
-    uint8_t  rsv[60];
+    uint8_t  analiz;        /* step 79 */
+    uint8_t  nco;           /* step 80 */
+    uint8_t  rsv[58];
     uint32_t crc;
 } rec5_t;
 
@@ -531,6 +535,8 @@ int settings_load(settings_t *out)
         out->aj_mando   = p->mando;
         out->aj_ifbw    = p->ifbw;
         out->aj_rds     = p->rds;
+        out->aj_analiz  = p->analiz;
+        out->aj_nco     = p->nco;
         return 1;
     }
 
@@ -566,6 +572,8 @@ int settings_save(const settings_t *s)
     w.mando     = s->aj_mando;
     w.ifbw      = s->aj_ifbw;
     w.rds       = s->aj_rds;
+    w.analiz    = s->aj_analiz;
+    w.nco       = s->aj_nco;
     w.crc       = crc32_of((const uint8_t *)&w, V5_BYTES - 4U);
 
     fram_write(v5_addr(slot), (const uint8_t *)&w, sizeof w);
