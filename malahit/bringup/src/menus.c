@@ -369,7 +369,7 @@ typedef enum {
     AJ_HORA, AJ_QTH, AJ_USB, AJ_BD, AJ_INFO, AJ_CAL_PPM, AJ_ACTUALIZA,
     AJ_ESCALA, AJ_AUTOESC, AJ_CONTORNO, AJ_CASCADA, AJ_ZOOM,
     AJ_REPOSO, AJ_ALTAVOZ, AJ_MANDO, AJ_IFBW, AJ_RDS, AJ_ANALIZ, AJ_NCO,
-    AJ_CW_TONO, AJ_CW_PPM, AJ_CW_AUTO
+    AJ_CW_TONO, AJ_CW_PPM, AJ_CW_AUTO, AJ_RFAGC
 } aj_id_t;
 
 /*
@@ -400,8 +400,10 @@ static const struct { texto_t nombre; uint8_t pag; uint8_t id; } k_aj[] = {
     { T("Reducción", "Noise red."),    AJ_PAG_RADIO,    AJ_NR     },
     { T("Blanker", "Blanker"),         AJ_PAG_RADIO,    AJ_NB     },
     { T("Preamplif.", "Preamp"),       AJ_PAG_RADIO,    AJ_PRE    },
+    /* upstream's, in its place before Atenuador (step 82) - it moves what
+     * ATT sets here, as upstream's moves its Ganancia */
+    { T("AGC de RF", "RF AGC"),        AJ_PAG_RADIO,    AJ_RFAGC  },
     { T("Atenuador", "Attenuator"),    AJ_PAG_RADIO,    AJ_ATT    },
-    { T("Estéreo", "Stereo"),          AJ_PAG_RADIO,    AJ_ESTEREO },  /* this port's own */
     { T("Tema", "Theme"),              AJ_PAG_PANTALLA, AJ_TEMA   },
     { T("Paleta", "Palette"),          AJ_PAG_PANTALLA, AJ_PALETA },
     { T("Estilo", "Style"),            AJ_PAG_PANTALLA, AJ_ESTILO },
@@ -430,6 +432,9 @@ static const struct { texto_t nombre; uint8_t pag; uint8_t id; } k_aj[] = {
     { T("Tono CW", "CW pitch"),        AJ_PAG_DIGITAL,  AJ_CW_TONO },
     { T("Velocidad CW", "CW speed"),   AJ_PAG_DIGITAL,  AJ_CW_PPM },
     { T("Autoenganche", "Auto lock"),  AJ_PAG_DIGITAL,  AJ_CW_AUTO },
+    /* this port's own (step 41); on Radio until step 82 gave its cell to
+     * upstream's RF AGC - here beside RDS, both from the FM multiplex */
+    { T("Estéreo", "Stereo"),          AJ_PAG_DIGITAL,  AJ_ESTEREO },
     { T("RDS", "RDS"),                 AJ_PAG_DIGITAL,  AJ_RDS    },   /* upstream's, step 78: before the clock */
     { T("Hora por radio", "Radio clock"), AJ_PAG_DIGITAL, AJ_HORA },  /* upstream's, step 56 */
     /* upstream's order (step 78): Altavoz, Filtro FM, QTH, Mando, Idioma */
@@ -495,6 +500,7 @@ static uint8_t s_esc_alto = 1U;
 #define NR_MAX         4080U
 
 static uint8_t        s_det;             /* DET_*: which one is up, 0 = grid */
+static uint8_t        s_det_chip;        /* opened from the ATT chip: Back goes home (step 82) */
 static ui_det_state_t s_dst;
 static char           s_det_val[16];
 static char           s_det_pie[64];
@@ -590,6 +596,7 @@ static const char *aj_valor(uint8_t id)
     case AJ_NR:     return num_txt(s_aj_buf + 8, (int32_t)s_nr_strength, 0);
     case AJ_NB:     return k_nb_nom[nb_get_nivel() & 3U][idioma()];
     case AJ_PRE:    return radio_preamp() ? tr("Activo", "On") : tr("Apagado", "Off");
+    case AJ_RFAGC:  return radio_rf_agc() ? tr("Activo", "On") : tr("Apagado", "Off");   /* upstream's words */
     case AJ_ESTEREO: return estereo_puesto() ? tr("Auto", "Auto") : tr("Mono", "Mono");
     case AJ_ATT:    return radio_att_text();
     case AJ_TEMA:   return menu_tema_nombre();
@@ -826,6 +833,7 @@ static void det_add(int32_t d)
 
 static void det_open(uint8_t which)
 {
+    s_det_chip = 0U;
     memset(&s_dst, 0, sizeof s_dst);
     s_dst.pressed   = -1;
     s_dst.preset_on = -1;
@@ -837,6 +845,11 @@ static void det_open(uint8_t which)
 static void det_close(void)
 {
     s_det = DET_NINGUNO;
+    if (s_det_chip) {                   /* back where it was opened from */
+        s_det_chip = 0U;
+        menu_close();
+        return;
+    }
     ajustes_rellena();
     ui_cfg_draw(&s_cfg);
 }
@@ -915,6 +928,7 @@ static void aj_toca(uint8_t id)
     case AJ_NR:    det_open(DET_NR); return;
     case AJ_NB:    nb_set_nivel((uint8_t)((nb_get_nivel() + 1U) & 3U)); break;
     case AJ_PRE:   radio_preamp_toggle(); break;
+    case AJ_RFAGC: radio_rf_agc_pon((uint8_t)!radio_rf_agc()); break;   /* upstream's: a plain toggle */
     case AJ_ESTEREO: estereo_pon((uint8_t)!estereo_puesto()); break;
     case AJ_ATT:   det_open(DET_ATT); return;
     case AJ_VOL:   det_open(DET_VOL); return;
@@ -2098,8 +2112,10 @@ void menu_close(void)
 
 void menu_toggle(menu_t m)
 {
-    /* From a detail page, its own button goes back to the grid. */
+    /* From a detail page, its own button goes back to the grid - the ATT
+     * chip's page too: the button asks for the settings. */
     if (s_open == MENU_AJUSTES && m == MENU_AJUSTES && s_det != DET_NINGUNO) {
+        s_det_chip = 0U;
         det_close();
         return;
     }
@@ -2124,6 +2140,30 @@ void menu_toggle(menu_t m)
                                    : m == MENU_BANDAS ? "Bandas"
                                    : m == MENU_PASO ? "Paso"
                                    : m == MENU_MEM ? "MEM" : "Ajustes");
+}
+
+/*
+ * THE ATT CHIP'S TAP - step 82. Upstream's chips do exactly what the
+ * settings cell of the same name does (its main.c, UI_TOP_HIT_ATT: "un
+ * toque en un chip hace EXACTAMENTE lo mismo que la celda del menu"); the
+ * ATT cell here is a detail page - the tuner's 0..59 dB are not upstream's
+ * three positions - so the chip opens that page, on the Radio grid
+ * underneath. Its Back (and the knob's press) go back to where the tap
+ * came from, the main screen; the Ajustes button to the grid. A second tap
+ * on the chip closes it.
+ */
+void menu_att_abre(void)
+{
+    if (s_open == MENU_AJUSTES && s_det == DET_ATT) { menu_close(); return; }
+    suelta_hora();
+    s_pressed = -1;
+    s_aj_pag  = AJ_PAG_RADIO;
+    ajustes_rellena();
+    s_open = MENU_AJUSTES;
+    radio_act_refresh();                /* the Ajustes button lit, as from a cell */
+    det_open(DET_ATT);
+    s_det_chip = 1U;
+    console_printf("  menu -> Atenuador (chip)\n");
 }
 
 /*

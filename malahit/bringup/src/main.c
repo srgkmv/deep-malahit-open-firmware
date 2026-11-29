@@ -6026,7 +6026,7 @@ static int settings_same(const settings_t *a, const settings_t *b)
         && a->aj_ifbw == b->aj_ifbw && a->aj_rds == b->aj_rds
         && a->aj_analiz == b->aj_analiz && a->aj_nco == b->aj_nco
         && a->cw_tono == b->cw_tono && a->cw_ppm == b->cw_ppm
-        && a->cw_auto == b->cw_auto
+        && a->cw_auto == b->cw_auto && a->rf_agc == b->rf_agc
         && memcmp(a->qth, b->qth, sizeof a->qth) == 0;
 }
 
@@ -6064,6 +6064,7 @@ static void settings_now(settings_t *out)
     out->cw_tono     = (uint8_t)((radio_cw_tono() + 5U) / 10U);    /* step 81 */
     out->cw_ppm      = (uint8_t)(radio_cw_ppm() + 1U);
     out->cw_auto     = (uint8_t)(cw_get_autotune() ? 2U : 1U);
+    out->rf_agc      = (uint8_t)(radio_rf_agc() ? 2U : 1U);         /* step 82 */
     {
         /* the locator in force (src/qth.c), zeros past its end or none */
         const char *g = ft8_decoder_get_own_grid();
@@ -9047,6 +9048,72 @@ int radio_vol_set(int db)
 int radio_att_db(void)  { return (int)s_rf_gr; }
 int radio_att_max(void) { return (int)RF_GR_MAX; }
 
+/*
+ * OVERLOAD AND THE RF AGC - step 82, 29/11/2026. Upstream's (its main.c
+ * rf_entrada_saturada(), rf_agc_poll(), s_rf_agc_enabled; the flag is
+ * demod_am.c's rf_clip_scan(), which both raw hooks already run here -
+ * nobody read it).
+ *
+ * OVERLOAD: three samples at the converter's rail in one block raise the
+ * flag (demod_am.c, CONFIG_RF_CLIP_*); the header's knob pill says
+ * OVERLOAD (upstream's ui_top.c, in red, the word whole) for 3 s after
+ * the last one - upstream's hold, because clipping comes in syllables and
+ * a warning that blinks cannot be read. With the RF AGC on it also stays
+ * while the AGC is holding gain back. Said whether the AGC is on or not
+ * (upstream's 24/10/2026 fix: the flag read FIRST, whatever happens).
+ *
+ * THE RF AGC: upstream backs its codec's PGA off from the person's
+ * setting, which stays the ceiling. Here the analogue is the tuner's
+ * baseband gain reduction - what ATT sets (a gain behind the mixer, in
+ * front of the converter, as upstream's PGA) - so the AGC adds reduction
+ * on top of the person's ATT, which stays the floor and is what the chip
+ * shows (upstream's chip also shows the manual one). Upstream's
+ * ballistics: 2 dB a step, at most every 50 ms while it clips, at most
+ * 30 dB; back 2 dB at a time, only after 3 s without a clip AND 3 s
+ * since the last step (upstream's 26/10 fix: recovery at attack speed
+ * pumped). Off by default, upstream's: it changes the gain by itself.
+ *
+ * THIS PORT'S OWN, the release's headroom: a step back up only if the
+ * converter's peak (s_cap_used_pct, every pass) stayed under 75 % for a
+ * whole window of 3 s - 2 dB up is x1.26, and 75 % comes back at 95 %, under the
+ * flag's 97.7 %. Without it a steady strong carrier sits on the edge and
+ * the loop cycles on the bench: +4 dB clear at 80 %, 3 s later +2 dB,
+ * a clip, +4 again - every 3 s, a burst of clipping each time
+ * (upstream's ballistics do exactly that; nothing there looks at the
+ * peak). A window, not "since the last step": a peak from a signal that
+ * has gone must not hold the gain down for ever - the first version did,
+ * on the bench (98 % from the carrier, then nothing on the air, no
+ * release). When the time is up and the peak was too high, the window
+ * starts again.
+ *
+ * Not upstream's: no input-impedance escalation (its codec's Rin) - the
+ * tuner's 59 dB are the whole range here. The gain steps do not ask for
+ * a DC recalibration (msi001.c: only in the static mode, not the
+ * periodic one the radio runs) and do not reset HFDL's gate (upstream's:
+ * it would never settle at 50 ms a step).
+ */
+#define RF_CLIP_AVISO_MS   3000U    /* upstream's RF_CLIP_AVISO_MS */
+#define RF_AGC_PASO_DB     2U       /* upstream's CONFIG_RF_AGC_STEP_X2, in half-dB */
+#define RF_AGC_MAX_DB      30U      /* upstream's CONFIG_RF_AGC_BACKOFF_MAX_X2 */
+#define RF_AGC_ATAQUE_MS   50U      /* upstream's CONFIG_RF_AGC_ATTACK_COOLDOWN_MS */
+#define RF_AGC_SUELTA_MS   3000U    /* upstream's CONFIG_RF_AGC_RELEASE_COOLDOWN_MS */
+#define RF_AGC_HOLGURA_PCT 75U      /* this port's: the peak under which 2 dB more is safe */
+
+static uint8_t  s_rf_agc_on;            /* the setting (FRAM v5 byte 69) */
+static uint8_t  s_rf_agc_extra;         /* dB the AGC holds on top of ATT */
+static uint8_t  s_rf_clip_visto;
+static uint32_t s_rf_clip_ms;           /* the last clip */
+static uint32_t s_rf_agc_paso_ms;       /* the AGC's last step */
+static uint32_t s_rf_agc_pico;          /* the converter's peak in this window, % */
+static uint32_t s_rf_agc_ventana_ms;    /* when the window started */
+
+static uint8_t rf_gr_aplicado(void)
+{
+    uint32_t g = (uint32_t)s_rf_gr + s_rf_agc_extra;
+
+    return (uint8_t)((g > RF_GR_MAX) ? RF_GR_MAX : g);
+}
+
 int radio_att_set(int db)
 {
     if (db < 0)                { db = 0; }
@@ -9054,16 +9121,88 @@ int radio_att_set(int db)
     if ((uint8_t)db == s_rf_gr) { return (int)s_rf_gr; }
 
     s_rf_gr = (uint8_t)db;
+    /* What the AGC holds rides on the new floor, within the tuner's range. */
+    if (s_rf_agc_extra > (uint8_t)(RF_GR_MAX - s_rf_gr)) {
+        s_rf_agc_extra = (uint8_t)(RF_GR_MAX - s_rf_gr);
+    }
     /* msi001_set_gain() recalibrates the DC offset behind itself by
      * default - see msi001_set_dc_auto() - which is what keeps the centre
      * of the spectrum from walking every time the gain moves. */
-    msi001_set_gain(s_rf_gr, 0, 0, 0);
+    msi001_set_gain(rf_gr_aplicado(), 0, 0, 0);
     if (hfdl_modo_activo()) { hfdl_modo_nivel_cambiado(); }   /* as the preamp's */
     rf_att_fmt();
     s_top.att = s_att_txt;
     ui_top_draw_status(&s_top);
     console_printf("  RF gain reduction -> %u dB\n", s_rf_gr);
     return (int)s_rf_gr;
+}
+
+uint8_t radio_rf_agc(void) { return s_rf_agc_on; }
+
+void radio_rf_agc_pon(uint8_t on)
+{
+    s_rf_agc_on = on ? 1U : 0U;
+    if (!s_rf_agc_on && s_rf_agc_extra != 0U) {
+        s_rf_agc_extra = 0U;            /* upstream's: off gives the backoff back at once */
+        msi001_set_gain(rf_gr_aplicado(), 0, 0, 0);
+    }
+    console_printf("  RF AGC %s\n", s_rf_agc_on ? "on" : "off");
+}
+
+/* Once a pass of the main loop: the flag, the AGC's step, the warning. */
+static void rf_agc_poll(void)
+{
+    uint32_t now  = board_millis();
+    uint8_t  clip = demod_am_get_and_clear_rf_clip_flag();
+    uint8_t  ovr;
+
+    if (clip) {
+        s_rf_clip_ms    = now;
+        s_rf_clip_visto = 1U;
+    }
+    if (s_cap_used_pct > s_rf_agc_pico) { s_rf_agc_pico = s_cap_used_pct; }
+    if (s_rf_agc_on) {
+        uint8_t antes = s_rf_agc_extra;
+
+        if (clip) {
+            if ((uint32_t)(now - s_rf_agc_paso_ms) >= RF_AGC_ATAQUE_MS
+                && s_rf_agc_extra < RF_AGC_MAX_DB && rf_gr_aplicado() < RF_GR_MAX) {
+                s_rf_agc_extra = (uint8_t)(s_rf_agc_extra + RF_AGC_PASO_DB);
+                if (s_rf_agc_extra > RF_AGC_MAX_DB) { s_rf_agc_extra = RF_AGC_MAX_DB; }
+                if (s_rf_agc_extra > (uint8_t)(RF_GR_MAX - s_rf_gr)) {
+                    s_rf_agc_extra = (uint8_t)(RF_GR_MAX - s_rf_gr);
+                }
+            }
+        } else if (s_rf_agc_extra > 0U
+                   && (uint32_t)(now - s_rf_clip_ms) >= RF_AGC_SUELTA_MS
+                   && (uint32_t)(now - s_rf_agc_paso_ms) >= RF_AGC_SUELTA_MS
+                   && (uint32_t)(now - s_rf_agc_ventana_ms) >= RF_AGC_SUELTA_MS) {
+            if (s_rf_agc_pico < RF_AGC_HOLGURA_PCT) {
+                s_rf_agc_extra = (uint8_t)((s_rf_agc_extra > RF_AGC_PASO_DB)
+                                           ? s_rf_agc_extra - RF_AGC_PASO_DB : 0U);
+            } else {
+                s_rf_agc_pico       = 0U;   /* too close: measure another window */
+                s_rf_agc_ventana_ms = now;
+            }
+        }
+        if (s_rf_agc_extra != antes) {
+            s_rf_agc_paso_ms = now;
+            s_rf_agc_pico       = 0U;   /* measured afresh at the new gain */
+            s_rf_agc_ventana_ms = now;
+            msi001_set_gain(rf_gr_aplicado(), 0, 0, 0);
+            console_printf("  RF AGC: %s, ATT %u + %u dB\n",
+                           (s_rf_agc_extra > antes) ? "clipping, back" : "clear, up",
+                           (uint32_t)s_rf_gr, (uint32_t)s_rf_agc_extra);
+        }
+    }
+
+    ovr = (uint8_t)((s_rf_clip_visto && (uint32_t)(now - s_rf_clip_ms) < RF_CLIP_AVISO_MS)
+                    || (s_rf_agc_on && s_rf_agc_extra > 0U));
+    if (ovr != s_top.ovr) {
+        s_top.ovr = ovr;
+        console_printf("  OVERLOAD %s\n", ovr ? "on" : "off");
+        if (!pantalla_muda()) { ui_top_draw_status(&s_top); }
+    }
 }
 
 /* A new theme: everything is repainted in it. The caller redraws its
@@ -9681,6 +9820,10 @@ static void ui_touch(void)
             if (h == UI_TOP_HIT_BW)  { bw_cycle();  return; }
             /* upstream's: the NCO chip's tap switches it (step 80) */
             if (h == UI_TOP_HIT_NCO) { radio_nco_pon((uint8_t)!s_nco_on); return; }
+            /* upstream's: the ATT chip does what its settings cell does -
+             * here that cell is a detail page (step 82); OVERLOAD is a
+             * warning, not a button (upstream's) */
+            if (h == UI_TOP_HIT_ATT) { menu_att_abre(); return; }
             /* upstream's: the MUTED chip's tap gives the speaker back (step 78) */
             if (h == UI_TOP_HIT_SPK) { radio_altavoz_pon((uint8_t)!s_altavoz); return; }
             /* JMP (step 62): upstream's jmp_conmutar() - not without a
@@ -10967,6 +11110,7 @@ int main(void)
         if (s_boot_set.aj_mando == 2U) { encoder_invertido_pon(1U); }
         if (s_boot_set.aj_ifbw == 2U)  { demod_am_set_wfm_ifbw(WFM_IFBW_NARROW); }
         if (s_boot_set.aj_rds == 1U)   { s_rds_ver = 0U; }
+        if (s_boot_set.rf_agc == 2U)   { s_rf_agc_on = 1U; }   /* step 82: nothing held yet */
         if (s_boot_set.aj_nco == 2U) {  /* step 80: parked where the boot put the tuner */
             s_nco_on = 1U;
             vista_sync();
@@ -11185,6 +11329,7 @@ int main(void)
         recoloca_poll();                /* a saved chart re-aligned (step 71) */
         menu_info_poll();               /* the Information screen's live rows (step 72) */
         menu_ajustes_poll();            /* Calibrar PPM's live cell (step 73) */
+        rf_agc_poll();                  /* OVERLOAD and the RF AGC (step 82) */
         if (!pantalla_muda()) {
             rds_marq_poll();            /* the header's RDS strip, in WFM */
             sam_ui_poll();              /* SAM's PPM, and the strip's edge (step 73) */

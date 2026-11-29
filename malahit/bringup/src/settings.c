@@ -246,7 +246,8 @@ typedef struct {
  *  66  CW pitch in tens of hertz, 20..200; 0 = not stored (700 Hz) - step 81
  *  67  CW speed seed, upstream's k_cw_wpm[] index + 1; 0 = not stored (20 wpm)
  *  68  CW auto lock: 1 off, 2 on; 0 = not stored (on)
- *  69..123  zero - room: a field added there reads 0 from a record
+ *  69  RF AGC: 1 off, 2 on; 0 = not stored (off) - step 82
+ *  70..123  zero - room: a field added there reads 0 from a record
  *           written before it, so 0 must mean "not stored"
  *  124 CRC-32 of bytes 0-123
  */
@@ -266,15 +267,16 @@ typedef struct {
     uint8_t  cw_tono;       /* step 81 */
     uint8_t  cw_ppm;
     uint8_t  cw_auto;
-    uint8_t  rsv[55];
+    uint8_t  rf_agc;        /* step 82 */
+    uint8_t  rsv[54];
     uint32_t crc;
 } rec5_t;
 
 _Static_assert(sizeof(rec4_t) == V4_BYTES, "a version-4 slot is 64 bytes");
 _Static_assert(sizeof(rec5_t) == V5_BYTES, "a version-5 slot is 128 bytes");
 _Static_assert(offsetof(rec5_t, altavoz) == 60U, "version 5's own from byte 60");
-_Static_assert(offsetof(rec5_t, cw_tono) == 66U && offsetof(rec5_t, cw_auto) == 68U,
-               "bytes 66-68 as the table above says");
+_Static_assert(offsetof(rec5_t, cw_tono) == 66U && offsetof(rec5_t, cw_auto) == 68U
+               && offsetof(rec5_t, rf_agc) == 69U, "bytes 66-69 as the table above says");
 _Static_assert(offsetof(cuerpo_t, zoom) == 59U && offsetof(cuerpo_t, esc_hi) == 58U,
                "bytes 54-59 as the table above says");
 _Static_assert(offsetof(cuerpo_t, fref) == 49U && offsetof(cuerpo_t, sam_m) == 53U,
@@ -548,6 +550,7 @@ int settings_load(settings_t *out)
         out->cw_tono    = p->cw_tono;
         out->cw_ppm     = p->cw_ppm;
         out->cw_auto    = p->cw_auto;
+        out->rf_agc     = p->rf_agc;
         return 1;
     }
 
@@ -588,6 +591,7 @@ int settings_save(const settings_t *s)
     w.cw_tono   = s->cw_tono;
     w.cw_ppm    = s->cw_ppm;
     w.cw_auto   = s->cw_auto;
+    w.rf_agc    = s->rf_agc;
     w.crc       = crc32_of((const uint8_t *)&w, V5_BYTES - 4U);
 
     fram_write(v5_addr(slot), (const uint8_t *)&w, sizeof w);

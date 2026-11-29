@@ -3107,6 +3107,45 @@ Each step should end with something visible on the radio.
    bench's HackRF carrier landed 375 Hz BELOW where the radio expected it
    at 7.88 MHz (cold HackRF; step 77 read 149 Hz) - the decoder's search
    covered it, the dial was moved for a centred test.
+82. **OVERLOAD, the ATT chip, RF AGC.** *29/11/2026, from flash, item 5 of
+   the review, sixth and last part*. **OVERLOAD**: upstream's demod_am.c
+   already raised its clip flag here (rf_clip_scan(), three samples at
+   the converter's rail in one block, both raw hooks) and nothing read
+   it; now main.c's rf_agc_poll() reads it every pass, first, AGC or not
+   (upstream's rf_entrada_saturada()), and s_top.ovr puts upstream's red
+   OVERLOAD in the knob pill for 3 s after the last clip (upstream's hold)
+   - the status band drawn on the transitions only. **The ATT chip**:
+   upstream's chips do what their settings cell does; ATT's cell here is
+   a detail page (0..59 dB, not upstream's three positions), so the chip
+   opens it over the Radio grid, and its Back or the knob's press go back
+   to the main screen (`menu_att_abre()`; the Ajustes button to the grid,
+   a second tap on the chip closes it). **RF AGC**: upstream's (its
+   rf_agc_poll(), s_rf_agc_enabled) - on its hardware the codec's PGA
+   backs off from the person's setting; here the same place in the chain
+   is the tuner's baseband gain reduction, so the AGC adds reduction on
+   top of ATT (the floor, which the chip still shows, as upstream's shows
+   its manual one): 2 dB at most every 50 ms while it clips, at most 30
+   dB, back 2 dB after 3 s without a clip and 3 s since the last step;
+   OVERLOAD stays on while it holds gain back; off by default, upstream's;
+   no Rin escalation (upstream's codec impedance has no analogue - the
+   tuner's 59 dB are the range); its steps neither recalibrate the DC (the
+   radio runs the periodic mode) nor reset HFDL's gate (upstream's
+   reason). **This port's own**: the release waits for a 3 s window with
+   the converter's peak (s_cap_used_pct) under 75 % - with upstream's
+   rule alone a steady strong carrier cycled on the bench, +4 dB clear at
+   80 %, back to +2 after 3 s, a clip, +4 again, every 3 s; a window, so
+   a peak from a signal that has gone does not hold the gain down (the
+   first try did: no release after the carrier stopped). Setting on the
+   Radio page in upstream's place before Atenuador; **Stereo moved to
+   Digital**, beside RDS, to make room. FRAM v5 byte 69. **On the radio**
+   with a HackRF carrier at 7 132 kHz (LSB, -x 47): ATT 0 used 44 % of the
+   converter, the preamp on -> 100 % *CLIP*, OVERLOAD on the glass and the
+   spectrum a sheet of clipping products; RF AGC on (by its cell) -> +2,
+   +4 dB and still there 40 s later (73-98 %, the one-sample peaks under
+   the flag's three); kept across a flash (FRAM); the carrier off -> +2,
+   0, OVERLOAD off; AGC off, a 10 s carrier -> OVERLOAD on, off by itself
+   after; the ATT chip -> its page, Back -> the main screen. Put back:
+   ATT 46, preamp off, RF AGC off.
    Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.

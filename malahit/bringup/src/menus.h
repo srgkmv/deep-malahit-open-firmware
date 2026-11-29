@@ -174,6 +174,12 @@ uint8_t     radio_cw_ppm_semilla(void);
 void        radio_cw_ppm_pon(uint8_t i);
 void        radio_cw_ppm_siguiente(void);
 void        radio_cw_auto_pon(uint8_t on);
+/* The RF AGC (step 82): upstream's, on the tuner's gain reduction over
+ * the person's ATT (main.c, rf_agc_poll()). And the ATT chip's tap: the
+ * ATT detail page, its Back to the main screen. */
+uint8_t     radio_rf_agc(void);
+void        radio_rf_agc_pon(uint8_t on);
+void        menu_att_abre(void);
 void        radio_actualiza(uint32_t paso);     /* returns only if the PC has the disk */
 void        menu_actualiza_olvida(void);
 

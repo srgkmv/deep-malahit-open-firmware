@@ -4,7 +4,27 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
-## START HERE — 29/11/2026, ~11:15: step 81 (CW pitch, speed, auto lock) IN FLASH, committed and pushed
+## START HERE — 29/11/2026, ~11:50: step 82 (OVERLOAD, the ATT chip, RF AGC) IN FLASH, committed and pushed
+
+Step 81 pushed (df59216). Step 82 - `PORTING.md` 82: upstream's OVERLOAD
+warning (demod_am.c's clip flag, which nobody read here, 3 s hold), the
+ATT chip's tap (the ATT detail page, Back to the main screen) and the RF
+AGC (upstream's ballistics on the tuner's gain reduction over ATT, plus
+this port's own release headroom) - in flash (615 528 bytes, CRC-32
+08E16D07, header step 82, the working tree's), benched with a HackRF
+carrier; the radio left as found: LSB 7133.0 kHz, ATT 46, preamp off, RF
+AGC off, the HackRF off. **Stereo moved to the Digital page** (beside
+RDS) to give its Radio cell to upstream's RF AGC.
+
+FRAM v5 byte 69 used; 70-123 free.
+
+**ITEM 5 OF THE REVIEW IS DONE.** Next by the owner's list: 6 USB CAT
+(a Kenwood TS-2000 over a USB serial port - upstream's User/cat.c,
+usb_cdc*.c; here USB is the disk only, so the device has to become a
+composite or switch between the two - decide WITH the owner); then the
+outdoor antenna and every decoder on the air.
+
+## 29/11/2026, ~11:15: step 81 (CW pitch, speed, auto lock) IN FLASH, committed and pushed
 
 Step 81 - `PORTING.md` 81: upstream's Tono CW (detail page, the dial
 follows the tone in CW), Velocidad CW (six seeds, "seed / measured" as a
@@ -221,9 +241,10 @@ For a closed radio this matters.
 **Radio**: ~~Calibrar PPM~~ (done, step 73: the frequency calibration
 from a SAM lock on an AM carrier); ~~NCO~~ (done, step 80)
 tuning (setting + header chip: tune inside the I/Q band without moving
-the LO); RF AGC and Gain (upstream's PGA; here manual ATT and preamp);
-the ATT chip's tap; ~~Altavoz + the SPK chip (speaker amp off)~~; the OVR
-chip; ~~Filtro FM (WFM IF 80/96 kHz); RDS on/off~~ (done, step 78).
+the LO); ~~RF AGC~~ (done, step 82, on the tuner's gain reduction; Gain
+= upstream's PGA, here ATT and the preamp); ~~the ATT chip's tap~~ (step
+82); ~~Altavoz + the SPK chip (speaker amp off)~~; ~~the OVR chip~~ (step
+82, OVERLOAD in the knob pill); ~~Filtro FM (WFM IF 80/96 kHz); RDS on/off~~ (done, step 78).
 
 **Spectrum and screen**: ~~Zoom 1-8x~~ (done, step 77); ~~Escala (dB range) and Autoescala;
 Contorno (line smoothing passes); Cascada (waterfall speed, 5 steps)~~
