@@ -2,6 +2,7 @@
 #include "stm32h7xx.h"
 #include "clock.h"          /* clock_sysclk_hz, for boot_power_park() */
 #include "carga_mapa.h"     /* the bootloader's marks in BKP4 (step 75) */
+#include "adc.h"            /* the ladder's channel and boundaries (step 84) */
 
 /*
  * ROM DFU ON THE ENCODER BUTTONS - THE FACTORY FIRMWARE'S OWN RECIPE.
@@ -138,21 +139,108 @@ static void quiesce(void)
     __ISB();
 }
 
-void boot_dfu_check(void)
+/*
+ * WHICH KNOBS ARE HELD - step 84, 29/11/2026: the ladder READ, not looked
+ * at. Until then the gesture was the factory firmware's digital read of
+ * PA1 (the comment at the top of this file), and that tells "both" from
+ * "none" and nothing else: the big knob alone, 1.96 V, reads 1 like no
+ * knob at all. The owner's gestures need all four - both knobs ROM DFU,
+ * EITHER ONE the bootloader's USB disk (upstream's "power on with the
+ * knob pressed") - so ADC1 measures it, with adc.c's own boundaries
+ * (adc.h): channel 17, PA1's analog switch open (adc.c, PA1SO: closed, it
+ * loads the ladder and moves every plateau), 16 bits, 387.5-cycle samples,
+ * the offset calibrated, sixteen readings averaged.
+ *
+ * Callable BEFORE .data and .bss (boot_dfu_check(), from the startup):
+ * no global, no library call, counted waits only - no timebase runs yet.
+ * The kernel clock is per_ck, HSI at 64 MHz out of reset, / 4 = 16 MHz
+ * (BOOST 2). ADC12 is reset before and after, and its clock and mux put
+ * back: adc_init() later expects a converter fresh from reset (it says
+ * why: the factory firmware's arrived half-configured). The peripheral
+ * rail (PC6) must already be up - the ladder hangs from it.
+ *
+ * Returns ADC_BTN_ENC1 (the big knob), ADC_BTN_ENC2 (the small one), both,
+ * or 0; 0 too if the converter does not answer - a failed read must never
+ * look like a gesture.
+ */
+static void adc12_reinicia(void)
 {
+    RCC->AHB1RSTR |= RCC_AHB1RSTR_ADC12RST;
+    (void)RCC->AHB1RSTR;
+    spin(200U);
+    RCC->AHB1RSTR &= ~RCC_AHB1RSTR_ADC12RST;
+    (void)RCC->AHB1RSTR;
+    spin(200U);
+}
+
+uint8_t boot_botones(void)
+{
+    uint32_t d3     = RCC->D3CCIPR;
+    uint32_t ahb1   = RCC->AHB1ENR & RCC_AHB1ENR_ADC12EN;
+    uint32_t suma   = 0U, n;
+    uint8_t  clase  = 0U;
+    ADC_TypeDef *adc = ADC1;
+
+    RCC->APB4ENR |= RCC_APB4ENR_SYSCFGEN;
+    (void)RCC->APB4ENR;
+    SYSCFG->PMCR |= SYSCFG_PMCR_PA1SO;          /* the switch open, as adc.c */
     RCC->AHB4ENR |= RCC_AHB4ENR_GPIOAEN;
     (void)RCC->AHB4ENR;
+    GPIOA->MODER |= GPIO_MODER_MODE1;           /* PA1 analog */
 
-    /* PA1 as a plain input, no pull. Its reset mode is ANALOG, which
-     * disconnects the Schmitt trigger and makes IDR read 0 whatever the
-     * pin is doing - a "button held" on every boot. Saved and put back,
-     * because adc_init() wants it analog and should find it so. */
-    uint32_t moder = GPIOA->MODER;
-    uint32_t pupdr = GPIOA->PUPDR;
+    RCC->D3CCIPR = (RCC->D3CCIPR & ~RCC_D3CCIPR_ADCSEL_Msk) | (2UL << RCC_D3CCIPR_ADCSEL_Pos);
+    RCC->AHB1ENR |= RCC_AHB1ENR_ADC12EN;
+    (void)RCC->AHB1ENR;
+    adc12_reinicia();
+    ADC12_COMMON->CCR = (ADC12_COMMON->CCR & ~(ADC_CCR_CKMODE_Msk | ADC_CCR_PRESC_Msk))
+                      | (2UL << ADC_CCR_PRESC_Pos);                     /* / 4 */
 
-    GPIOA->PUPDR &= ~GPIO_PUPDR_PUPD1;
-    GPIOA->MODER &= ~GPIO_MODER_MODE1;
+    adc->CR &= ~ADC_CR_DEEPPWD;
+    adc->CR |= ADC_CR_ADVREGEN;
+    spin(4000U);                                /* > 10 us at 64 MHz */
+    adc->CR = (adc->CR & ~ADC_CR_BOOST_Msk) | (2UL << ADC_CR_BOOST_Pos);
 
+    adc->CR &= ~(ADC_CR_ADCALDIF | ADC_CR_ADCALLIN);
+    adc->CR |= ADC_CR_ADCAL;
+    for (n = 2000000U; n != 0U && (adc->CR & ADC_CR_ADCAL); n--) { }
+    spin(200U);
+
+    adc->CFGR  = ADC_CFGR_OVRMOD;               /* 16 bits, one conversion */
+    adc->SMPR2 = (adc->SMPR2 & ~(7UL << ((ADC_CH_ENC_BUT - 10U) * 3U)))
+               | (6UL << ((ADC_CH_ENC_BUT - 10U) * 3U));    /* 387.5 cycles */
+    adc->PCSEL = (1UL << ADC_CH_ENC_BUT);
+    adc->SQR1  = (ADC_CH_ENC_BUT << ADC_SQR1_SQ1_Pos);
+    adc->ISR   = ADC_ISR_ADRDY;
+    adc->CR   |= ADC_CR_ADEN;
+    for (n = 2000000U; n != 0U && !(adc->ISR & ADC_ISR_ADRDY); n--) { }
+
+    if (adc->ISR & ADC_ISR_ADRDY) {
+        uint32_t i, buenas = 0U;
+
+        for (i = 0U; i < 16U; i++) {
+            adc->ISR = ADC_ISR_EOC | ADC_ISR_EOS | ADC_ISR_OVR;
+            adc->CR |= ADC_CR_ADSTART;
+            for (n = 200000U; n != 0U && !(adc->ISR & ADC_ISR_EOC); n--) { }
+            if (adc->ISR & ADC_ISR_EOC) { suma += adc->DR & 0xFFFFU; buenas++; }
+        }
+        if (buenas == 16U) {
+            uint32_t raw = suma / 16U;
+
+            clase = (raw > BAND_NONE_ENC1) ? 0U
+                  : (raw > BAND_ENC1_ENC2) ? (uint8_t)ADC_BTN_ENC1
+                  : (raw > BAND_ENC2_BOTH) ? (uint8_t)ADC_BTN_ENC2
+                  : (uint8_t)(ADC_BTN_ENC1 | ADC_BTN_ENC2);
+        }
+    }
+
+    adc12_reinicia();                           /* as reset left it */
+    if (!ahb1) { RCC->AHB1ENR &= ~RCC_AHB1ENR_ADC12EN; }
+    RCC->D3CCIPR = d3;
+    return clase;
+}
+
+void boot_dfu_check(void)
+{
     /*
      * THE PERIPHERAL RAIL FIRST - PC6 high, and time for it to come up -
      * BECAUSE THE LADDER HANGS FROM IT.
@@ -192,18 +280,15 @@ void boot_dfu_check(void)
 
     spin(400000U);                      /* the rail, then the ladder, settle */
 
-    uint32_t low = 0U;
-
-    for (uint32_t i = 0; i < SAMPLES; i++) {
-        if ((GPIOA->IDR & GPIO_IDR_ID1) == 0U) { low++; }
-        spin(SAMPLE_GAP);
-    }
-
-    if (low != SAMPLES) {
-        GPIOA->MODER = moder;
-        GPIOA->PUPDR = pupdr;
-        return;
-    }
+    /*
+     * BOTH KNOBS: ROM DFU - the factory firmware's gesture, kept. Measured
+     * twice ~8 ms apart and believed only if both say so (the old digital
+     * read wanted 64 lows in a row). One knob is the bootloader's, which
+     * asks again itself (cargador_main.c); the application ignores it.
+     */
+    if (boot_botones() != (uint8_t)(ADC_BTN_ENC1 | ADC_BTN_ENC2)) { return; }
+    spin(SAMPLES * SAMPLE_GAP);
+    if (boot_botones() != (uint8_t)(ADC_BTN_ENC1 | ADC_BTN_ENC2)) { return; }
 
     /* PC6 is already high from above: boot_dfu_salta() leaves it. */
     boot_dfu_salta();
@@ -412,7 +497,8 @@ void boot_power_check(void)
         RTC->BKP4R = 0U;
         return;
     }
-    if (RTC->BKP4R == CARGA_MARCA_UPD || RTC->BKP4R == CARGA_MARCA_FALLO) {
+    if (RTC->BKP4R == CARGA_MARCA_UPD || RTC->BKP4R == CARGA_MARCA_FALLO
+        || RTC->BKP4R == CARGA_MARCA_DISCO) {
         return;
     }
 
@@ -435,14 +521,28 @@ void boot_power_check(void)
 
 static volatile uint8_t  s_key_live;
 static volatile uint8_t  s_key_armed;
+/* Step 86: a SHORT press - down 30 ms or more and let go before the off
+ * gesture's 3 s - noted for the main loop (boot_power_corto()); the press
+ * that switched the radio on, still down at boot_power_init(), is not one. */
+static volatile uint8_t s_key_cortos;
+static uint8_t          s_key_ignora;
 static volatile uint32_t s_key_ms;
 
 void boot_power_init(void)
 {
     key_input();
-    s_key_ms    = 0U;
-    s_key_armed = 0U;
-    s_key_live  = 1U;
+    s_key_ms     = 0U;
+    s_key_armed  = 0U;
+    s_key_cortos = 0U;
+    s_key_ignora = (uint8_t)key_down_raw();     /* the switching-on press */
+    s_key_live   = 1U;
+}
+
+uint8_t boot_power_corto(void)
+{
+    if (s_key_cortos == 0U) { return 0U; }
+    s_key_cortos = 0U;
+    return 1U;
 }
 
 /*
@@ -461,7 +561,12 @@ void boot_power_tick(void)
     int down = key_down_raw();
 
     if (!s_key_armed) {
-        if (!down) { s_key_ms = 0U; return; }
+        if (!down) {
+            if (s_key_ignora)        { s_key_ignora = 0U; }
+            else if (s_key_ms >= 30U) { s_key_cortos = 1U; }    /* a short press (step 86) */
+            s_key_ms = 0U;
+            return;
+        }
         if (++s_key_ms < BOOT_POWER_OFF_MS) { return; }
 
         s_key_armed = 1U;

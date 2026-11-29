@@ -205,6 +205,28 @@ int touch_init_cfg(uint32_t wake_ms, int recover)
     return (s_vendor_id == 0x11U) ? 1 : 0;
 }
 
+/*
+ * THE TOUCH CONTROLLER TO SLEEP AND BACK - step 86. Not polling it is not
+ * enough for a quiet screen: the FT6236 scans its sensor on its own, and
+ * that is a signal in the radio's box. ID_G_PMODE (0xA5) = 3, hibernate,
+ * stops it; only its reset line (PC7) brings it back, so waking is the
+ * boot's own touch_init() - the reset, its 300 ms, the mode.
+ */
+#define FT_PMODE        0xA5U
+#define FT_HIBERNA      0x03U
+
+void touch_duerme(void)
+{
+    uint8_t b[2] = { FT_PMODE, FT_HIBERNA };
+
+    (void)i2c3_write(FT_ADDR, b, 2U);
+}
+
+int touch_despierta(void)
+{
+    return touch_init();
+}
+
 static uint16_t map_x(uint32_t raw_ty)
 {
     int32_t v = ((((int32_t)raw_ty - TOUCH_TY_REF) * TOUCH_SCALE_X) >> 10)

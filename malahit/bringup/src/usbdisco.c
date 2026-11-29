@@ -12,6 +12,7 @@
 #include "spi_flash.h"
 #include "disco.h"
 #include "sai1.h"           /* what the codec plays, for the PC's sound card */
+#include "usb_h7.h"         /* the OTG_FS's clock, pins and delays (step 84) */
 
 /* GigaDevice's library, as upstream carries it (usb/), compiled with
  * compat/usb_malahit.h forced in - this file too, for its types. */
@@ -43,94 +44,6 @@ extern volatile uint32_t g_msc_lee, g_msc_escribe, g_msc_bloque, g_msc_fallo;
 extern usb_core_driver   g_usb_cdc;     /* User/usb_cdc.c */
 extern usb_class_core *const usb_cdc_clase_propia;
 static volatile uint8_t  s_activo;      /* the medium is in */
-static uint32_t          s_errores;     /* clock steps that timed out */
-
-#define WAIT_LIMIT  2000000U
-
-static void espera(volatile uint32_t *reg, uint32_t mask, uint32_t want)
-{
-    for (uint32_t n = WAIT_LIMIT; n != 0U; n--) {
-        if ((*reg & mask) == want) { return; }
-    }
-    s_errores++;
-}
-
-/* ------------------------------------------------------------------ */
-/* drv_usb_hw.h - the four calls upstream's boot/usb_hw.c makes on the  */
-/* GD32, and the two delays the library calls.                         */
-/* ------------------------------------------------------------------ */
-
-/*
- * 48 MHz from PLL3, the one PLL nothing else uses (PLL1 is the core and
- * the SPIs, PLL2 the codec's MCLK, sai1.c). Its reference is HSE like
- * PLL1's - PLLSRC is shared - so the same division: 22 MHz / 11 = 2 MHz,
- * the 1-2 MHz input range (clock.c says why exactly 2 belongs there),
- * x 240 = 480 MHz on the wide VCO, / 10 = 48 MHz on Q. The crystal's
- * -11 ppm (SIGUIENTE.md) is far inside USB full speed's 2500.
- *
- * Then the USB's own supply detector (VDD33USB, PWR_CR3.USB33DEN) - the
- * PHY stays off until it says ready - and the core's clock. Its ULPI
- * clock's sleep enable is cleared: there is no ULPI PHY, and with that
- * bit set an FS core stops when the CPU sleeps (ST's examples clear it).
- */
-void usb_rcu_config(void)
-{
-    RCC->CR &= ~RCC_CR_PLL3ON;
-    espera(&RCC->CR, RCC_CR_PLL3RDY, 0U);
-
-    RCC->PLLCKSELR = (RCC->PLLCKSELR & ~RCC_PLLCKSELR_DIVM3_Msk)
-                   | (11U << RCC_PLLCKSELR_DIVM3_Pos);
-    RCC->PLLCFGR = (RCC->PLLCFGR & ~(RCC_PLLCFGR_PLL3RGE_Msk
-                                     | RCC_PLLCFGR_PLL3VCOSEL
-                                     | RCC_PLLCFGR_PLL3FRACEN
-                                     | RCC_PLLCFGR_DIVP3EN
-                                     | RCC_PLLCFGR_DIVQ3EN
-                                     | RCC_PLLCFGR_DIVR3EN))
-                 | RCC_PLLCFGR_DIVQ3EN;
-    /* Every field "value minus one"; P and R are off, set legal anyway. */
-    RCC->PLL3DIVR = ((240U - 1U) << RCC_PLL3DIVR_N3_Pos)
-                  | ((2U - 1U)   << RCC_PLL3DIVR_P3_Pos)
-                  | ((10U - 1U)  << RCC_PLL3DIVR_Q3_Pos)
-                  | ((2U - 1U)   << RCC_PLL3DIVR_R3_Pos);
-    RCC->CR |= RCC_CR_PLL3ON;
-    espera(&RCC->CR, RCC_CR_PLL3RDY, RCC_CR_PLL3RDY);
-
-    /* USBSEL = 10: pll3_q_ck. */
-    RCC->D2CCIP2R = (RCC->D2CCIP2R & ~RCC_D2CCIP2R_USBSEL_Msk)
-                  | (2U << RCC_D2CCIP2R_USBSEL_Pos);
-
-    PWR->CR3 |= PWR_CR3_USB33DEN;
-    espera(&PWR->CR3, PWR_CR3_USB33RDY, PWR_CR3_USB33RDY);
-
-    RCC->AHB1LPENR &= ~RCC_AHB1LPENR_USB2OTGFSULPILPEN;
-    RCC->AHB1ENR   |= RCC_AHB1ENR_USB2OTGFSEN;
-    (void)RCC->AHB1ENR;
-}
-
-/* PA11 = D-, PA12 = D+, AF10. AFR before MODER (fram.c's lesson). PA9
- * (VBUS through JP2) and PA10 (ID) are left alone. */
-void usb_gpio_config(void)
-{
-    RCC->AHB4ENR |= RCC_AHB4ENR_GPIOAEN;
-    (void)RCC->AHB4ENR;
-
-    for (uint32_t pin = 11U; pin <= 12U; pin++) {
-        GPIOA->AFR[1]  = (GPIOA->AFR[1] & ~(0xFUL << ((pin - 8U) * 4U)))
-                       | (10UL << ((pin - 8U) * 4U));
-        GPIOA->OTYPER &= ~(1UL << pin);
-        GPIOA->OSPEEDR = (GPIOA->OSPEEDR & ~(3UL << (pin * 2U)))
-                       | (3UL << (pin * 2U));
-        GPIOA->PUPDR  &= ~(3UL << (pin * 2U));
-        GPIOA->MODER   = (GPIOA->MODER & ~(3UL << (pin * 2U)))
-                       | (2UL << (pin * 2U));
-    }
-}
-
-/* Upstream's GD32 runs its delays off TIMER2; here SysTick already
- * counts cycles (board_cycles()). Nothing to set up. */
-void usb_timer_init(void)
-{
-}
 
 /*
  * TWO PRIORITIES, SINCE STEP 83.
@@ -164,57 +77,8 @@ void usb_intr_config(void)
     NVIC_EnableIRQ(OTG_FS_IRQn);
 }
 
-static void espera_us(uint32_t us)
-{
-    uint64_t t0  = board_cycles();
-    uint64_t len = (uint64_t)us * (clock_sysclk_hz / 1000000U);
-
-    /* Bounded as spi_nor_delay_us() is: board_cycles() wants SysTick,
-     * which does preempt this interrupt - but a bound costs nothing. */
-    for (uint32_t n = us * 64U + 64U; n != 0U; n--) {
-        if (board_cycles() - t0 >= len) { break; }
-    }
-}
-
-void usb_udelay(const uint32_t usec)
-{
-    espera_us(usec);
-}
-
-void usb_mdelay(const uint32_t msec)
-{
-    for (uint32_t i = 0U; i < msec; i++) { espera_us(1000U); }
-}
-
-/* compat/usb_malahit.h, USB_MODO_ESPERA: device mode forced, wait until
- * the core is in it (GINTSTS.CMOD = 0) - up to 50 ms, as ST's driver. */
-static uint32_t s_modo_ms = 0xFFFFFFFFU;
-
-void usbdisco_espera_modo(volatile uint32_t *gintsts)
-{
-    for (uint32_t ms = 0U; ms <= 50U; ms++) {
-        if ((*gintsts & 1U) == 0U) { s_modo_ms = ms; return; }
-        usb_mdelay(1U);
-    }
-    s_modo_ms = 0xFFFFFFFFU;
-    s_errores++;
-}
-
 /* The vector is User/usb_cdc.c's handler under this name (usbd_conf.h,
  * USB_CDC_IRQ): it counts and calls usbd_isr(&g_usb_cdc). */
-
-/* compat/usb_malahit.h: reached only with low_power set, which it is
- * not (usb_conf.h, USBFS_LOW_POWER 0). Said once, and nothing done. */
-void pmu_to_deepsleepmode(uint32_t ldo, uint32_t lowdrive, uint8_t cmd)
-{
-    static uint8_t dicho;
-
-    (void)ldo; (void)lowdrive; (void)cmd;
-    if (!dicho) {
-        dicho = 1U;
-        console_printf("usb: the library asked for deep sleep - ignored\n");
-    }
-}
 
 /* ------------------------------------------------------------------ */
 /* The composite class: upstream's serial port and audio, and the disk */
@@ -418,11 +282,11 @@ void *usbdisco_clase(void) { return &s_comp; }
  */
 unsigned char usbdisco_reloj(void)
 {
-    uint32_t err0 = s_errores;
+    uint32_t err0 = usb_h7_errores();
 
     usb_gpio_config();
     usb_rcu_config();
-    if (s_errores != err0) {
+    if (usb_h7_errores() != err0) {
         console_printf("usb: not started - PLL3 %s, USB supply %s\n",
                        (RCC->CR & RCC_CR_PLL3RDY) ? "locked" : "NOT LOCKED",
                        (PWR->CR3 & PWR_CR3_USB33RDY) ? "ready" : "NOT READY");
@@ -432,7 +296,6 @@ unsigned char usbdisco_reloj(void)
         return 0U;
     }
     usb_timer_init();
-    s_modo_ms = 0xFFFFFFFFU;
     return 1U;
 }
 
@@ -484,7 +347,7 @@ __attribute__((noinline)) void usbdisco_arranca(void)
 
     console_printf("usb: on - serial port (CAT), audio and the disk (%s), "
                    "device mode after %d ms, waits timed out %u\n",
-                   s_activo ? "in" : "out", (int32_t)s_modo_ms, s_errores);
+                   s_activo ? "in" : "out", usb_h7_modo_ms(), usb_h7_errores());
 
     /* What the 26/11 failure looked like, said if it ever comes back:
      * the speed (DCFG 1:0 = 11, the internal FS PHY) or the connect

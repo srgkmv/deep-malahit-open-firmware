@@ -48,8 +48,10 @@
 #include "boot.h"           /* ../src */
 #include "fram.h"           /* ../src */
 #include "clock.h"          /* ../src - clock_sysclk_hz, for boot.c */
+#include "adc.h"            /* ../src - ADC_BTN_*, the knobs (step 84) */
+#include "cargador_disco.h" /* the recovery USB disk (step 84) */
 
-#define CARGA_PASO          75U         /* this loader's step (src/info.c shows it) */
+#define CARGA_PASO          84U         /* this loader's step (src/info.c shows it) */
 
 /* What the shared files expect of a running firmware. */
 uint32_t clock_sysclk_hz = 64000000U;
@@ -359,7 +361,7 @@ uint64_t board_cycles(void)
 int main(void)
 {
     uint32_t    marca, res = CARGA_RES_MAGIA;
-    uint8_t     pedido, fallo;
+    uint8_t     pedido, fallo, disco, b;
     actualiza_t a;
     carga_r_t   r = CARGA_ARRANCA, porque;
 
@@ -373,6 +375,7 @@ int main(void)
     marca  = RTC->BKP4R;                /* boot_power_check() left UPD1 and FLT1 */
     pedido = (uint8_t)(marca == CARGA_MARCA_UPD);
     fallo  = (uint8_t)(marca == CARGA_MARCA_FALLO);
+    disco  = (uint8_t)(marca == CARGA_MARCA_DISCO);
     RTC->BKP4R = 0U;
     if (pedido) { dice("cargador: the application asked for UPDATE.BIN\r\n"); }
     if (fallo)  { dice("cargador: a fault last time - not reading the application\r\n"); }
@@ -381,6 +384,27 @@ int main(void)
     spi_flash_init();
     RCC->D2CCIP1R = (RCC->D2CCIP1R & ~RCC_D2CCIP1R_SPI123SEL_Msk) | (4UL << RCC_D2CCIP1R_SPI123SEL_Pos);
     SPI2->CFG1 = (SPI2->CFG1 & ~SPI_CFG1_MBR_Msk) | (1UL << SPI_CFG1_MBR_Pos);
+
+    /*
+     * THE RECOVERY DISK (step 84): either knob held at power-on - read
+     * twice, 20 ms apart, by the ADC (boot.c; both knobs never get here,
+     * they are ROM DFU from the startup) - or the bench's "DSK1". Before
+     * anything reads the application or a file: this is the way in when
+     * those are what is broken.
+     */
+    b = boot_botones();
+    if (b == (uint8_t)ADC_BTN_ENC1 || b == (uint8_t)ADC_BTN_ENC2) {
+        for (uint64_t t = board_cycles(); board_cycles() - t < 64000ULL * 20U; ) { }
+        if (boot_botones() == b) { disco = 1U; }
+    }
+    dice("cargador: knobs ");
+    dice(b == 0U ? "none" : b == (uint8_t)ADC_BTN_ENC1 ? "big" : b == (uint8_t)ADC_BTN_ENC2 ? "small" : "both");
+    dice("\r\n");
+    if (disco) {
+        dice("cargador: the USB disk (recovery) - eject on the PC or press a knob to leave\r\n");
+        dice_fin();
+        cargador_disco();               /* does not come back */
+    }
 
     actualiza_examina(&a);
     if (a.tam != 0U) {

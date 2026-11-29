@@ -85,4 +85,14 @@ extern uint32_t clock_apb1_hz;
  * oscillator's supply with it - see clock.c. */
 extern volatile uint32_t clock_css_fired;
 
+/*
+ * The SPI1/2/3 kernel clock that fram.c and spi3.c select (D2CCIP1R
+ * SPI123SEL): 0, pll1_q_ck, in the application; the bootloader runs on
+ * HSI with no PLL and builds them with 4, per_ck (= HSI, 64 MHz) - step
+ * 84, when it began to read the FRAM and drive the panel.
+ */
+#ifndef SPI123SEL_FUENTE
+#define SPI123SEL_FUENTE  0U
+#endif
+
 #endif /* MALAHIT_CLOCK_H */

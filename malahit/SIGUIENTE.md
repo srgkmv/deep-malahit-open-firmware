@@ -4,6 +4,64 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
+## START HERE — 29/11/2026, ~16:45: steps 84-86 IN FLASH, committed and pushed
+
+Step 86 - `PORTING.md` 86: the power button's short press switches the
+screen AND the touch off - the panel's controller asleep with nothing
+sent to it, the touch controller in hibernate - with the knobs live (tune
+by ear without the radio's own noise); the same press or the big knob's
+brings it back. In flash: the application step 86 (624 688 bytes, CRC-32
+3DD20617) and the bootloader rebuilt from the same tree (47 208 bytes,
+716624B4, behaviour as step 84's). Radio as found: LSB 7133.0.
+
+**Checked by the owner's hand**: the real button, the knobs, the touch
+after waking - all as they should; on a telescopic whip the interference
+is much lower with the screen and the touch off.
+
+**Next by the owner's list**: the outdoor antenna phase (and there: the
+S-meter in dBm, the battery cut-off if a low battery comes, every
+decoder on the air, Calibrar PPM's real run).
+
+## 29/11/2026, ~16:00: step 85 (the Malahit page) IN FLASH (committed with 84 and 86)
+
+Step 84's gestures checked by the owner's hand: either knob -> the disk
+screen, both -> DFU, "works as it should". Step 85 - `PORTING.md` 85: a
+settings page of the factory HARD menu's own (Antenna 50 ohm / Hi-Z,
+Board ATT, Preamp, LNA/MIX UP GR, MIX GR, Battery cut-off, Auto off),
+opened from the "Malahit" cell on the Radio page (the preamp's old place).
+In flash: application step 85 (624 352 bytes, CRC-32 AC771B1B), the
+bootloader step 84 (2D284409). FRAM v5 bytes 70-74 used; 75-123 free.
+Radio left as found: LSB 7133.0, 50 ohm, Board ATT 0, front-end cuts
+off, Battery cut on (the default), Auto off off, the HackRF off.
+
+**Not taken from the factory menu, for later**: an S-meter in dBm (its Ind
+type / Sm correct / PRE Gain) - needs a known level at the input: the
+outdoor antenna phase. The battery cut-off itself is untested (it needs a
+low battery); its way off is the auto-off's, which was tested.
+
+## 29/11/2026, ~15:30: step 84 (the bootloader's recovery USB disk) IN FLASH (committed with 85 and 86)
+
+Step 83 pushed (88f00eb + 3e6ad2d). Step 84 - `PORTING.md` 84: EITHER knob
+held at power-on = the bootloader's USB disk with its own screen; BOTH =
+ROM DFU (the knobs read by the ADC now, src/boot.c). In flash: the
+bootloader 47 160 bytes (CRC-32 2D284409), the application step
+84 (621 720 bytes, CRC-32 B6D65B36). Benched over SWD with the "DSK1"
+mark: the disk, UPDATE.BIN copied, Eject -> installed and booted. The
+radio left as found: LSB 7133.0, the disk empty of UPDATE.BIN.
+
+**THE OWNER'S HANDS STILL NEEDED**: (1) big knob held + power on -> the
+disk screen (look at it: legible? in English?), a knob press leaves; (2)
+the small knob the same; (3) both knobs -> ROM DFU (`dfu-util -l` shows
+0483:df11; leave with `dfu-util -a 0 -s 0x08020000:leave -D
+build_flash/bringup.bin`).
+
+**FUTURE TASK, the owner's (29/11/2026)**: I/Q streaming to the PC over
+USB for SDR programs (SDR++, GQRX) - 192 kHz x 2 x 16 bit = 768 bytes a
+frame, under full speed's 1023; not upstream's. After the outdoor antenna,
+or when the owner asks.
+
+**Next by the owner's list**: the outdoor antenna phase.
+
 ## START HERE — 29/11/2026, ~13:00: step 83 (USB: CAT + sound card + disk at once) IN FLASH, committed and pushed
 
 Step 82 pushed (e423be2). The owner's choice for item 6 (USB CAT): the

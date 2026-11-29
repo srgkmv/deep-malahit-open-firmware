@@ -247,7 +247,14 @@ typedef struct {
  *  67  CW speed seed, upstream's k_cw_wpm[] index + 1; 0 = not stored (20 wpm)
  *  68  CW auto lock: 1 off, 2 on; 0 = not stored (on)
  *  69  RF AGC: 1 off, 2 on; 0 = not stored (off) - step 82
- *  70..123  zero - room: a field added there reads 0 from a record
+ *  70  antenna input (the add-on board's relay): 1 = 50 ohm, 2 = Hi-Z;
+ *      0 = not stored (50 ohm) - step 85
+ *  71  the add-on board's attenuator, dB + 1; 0 = not stored (0 dB)
+ *  72  the tuner's front-end cuts: 0x80 | bit 0 LNA/MIX UP GR | bit 1 MIX
+ *      GR; 0 = not stored (both off)
+ *  73  battery cut-off at 3.3 V: 1 none, 2 cut; 0 = not stored (cut)
+ *  74  auto-off, main.c's k_apagado_min[] index + 1; 0 = not stored (off)
+ *  75..123  zero - room: a field added there reads 0 from a record
  *           written before it, so 0 must mean "not stored"
  *  124 CRC-32 of bytes 0-123
  */
@@ -268,7 +275,12 @@ typedef struct {
     uint8_t  cw_ppm;
     uint8_t  cw_auto;
     uint8_t  rf_agc;        /* step 82 */
-    uint8_t  rsv[54];
+    uint8_t  ml_antena;     /* step 85 */
+    uint8_t  ml_att;
+    uint8_t  ml_frontal;
+    uint8_t  ml_bat;
+    uint8_t  ml_apagado;
+    uint8_t  rsv[49];
     uint32_t crc;
 } rec5_t;
 
@@ -276,7 +288,8 @@ _Static_assert(sizeof(rec4_t) == V4_BYTES, "a version-4 slot is 64 bytes");
 _Static_assert(sizeof(rec5_t) == V5_BYTES, "a version-5 slot is 128 bytes");
 _Static_assert(offsetof(rec5_t, altavoz) == 60U, "version 5's own from byte 60");
 _Static_assert(offsetof(rec5_t, cw_tono) == 66U && offsetof(rec5_t, cw_auto) == 68U
-               && offsetof(rec5_t, rf_agc) == 69U, "bytes 66-69 as the table above says");
+               && offsetof(rec5_t, rf_agc) == 69U && offsetof(rec5_t, ml_apagado) == 74U,
+               "bytes 66-74 as the table above says");
 _Static_assert(offsetof(cuerpo_t, zoom) == 59U && offsetof(cuerpo_t, esc_hi) == 58U,
                "bytes 54-59 as the table above says");
 _Static_assert(offsetof(cuerpo_t, fref) == 49U && offsetof(cuerpo_t, sam_m) == 53U,
@@ -551,6 +564,11 @@ int settings_load(settings_t *out)
         out->cw_ppm     = p->cw_ppm;
         out->cw_auto    = p->cw_auto;
         out->rf_agc     = p->rf_agc;
+        out->ml_antena  = p->ml_antena;
+        out->ml_att     = p->ml_att;
+        out->ml_frontal = p->ml_frontal;
+        out->ml_bat     = p->ml_bat;
+        out->ml_apagado = p->ml_apagado;
         return 1;
     }
 
@@ -592,6 +610,11 @@ int settings_save(const settings_t *s)
     w.cw_ppm    = s->cw_ppm;
     w.cw_auto   = s->cw_auto;
     w.rf_agc    = s->rf_agc;
+    w.ml_antena  = s->ml_antena;
+    w.ml_att     = s->ml_att;
+    w.ml_frontal = s->ml_frontal;
+    w.ml_bat     = s->ml_bat;
+    w.ml_apagado = s->ml_apagado;
     w.crc       = crc32_of((const uint8_t *)&w, V5_BYTES - 4U);
 
     fram_write(v5_addr(slot), (const uint8_t *)&w, sizeof w);

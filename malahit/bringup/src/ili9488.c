@@ -48,6 +48,10 @@ static uint32_t      s_last_fill_us;
 static int s_dma_ok;
 static int s_dma_want = 1;
 
+/* Step 86: the panel asleep (ili9488_duerme()): every drawing call a
+ * no-op, so nothing reaches SPI3 - the screen is off to be quiet. */
+static volatile uint8_t s_mudo;
+
 static void bus_idle(void);
 
 void ili9488_sync(void)
@@ -148,6 +152,38 @@ static void init_sequence(void)
     board_delay_ms(20);
 }
 
+/*
+ * THE PANEL TO SLEEP AND BACK - step 86, for the screen switched off by a
+ * short press of the power button: the quiet the factory firmware gives
+ * (the owner: "some interference goes at once"). Display off (0x28) and
+ * sleep in (0x10) stop the controller's own oscillator, gate drivers and
+ * charge pumps, and from here every drawing call returns at once, so SPI3
+ * is silent too. The frame memory is kept, so the picture is back the
+ * moment it wakes: sleep out (0x11), the datasheet's 120 ms, display on.
+ * The queue is let drain first - a block left half-sent would be the next
+ * frame's garbage.
+ */
+void ili9488_duerme(void)
+{
+    if (s_mudo) { return; }
+    bus_idle();
+    cmd(0x28);                                   /* display off          */
+    cmd(0x10);                                   /* sleep in             */
+    board_delay_ms(5);
+    s_mudo = 1U;
+}
+
+void ili9488_despierta(void)
+{
+    if (!s_mudo) { return; }
+    cmd(0x11);                                   /* sleep out            */
+    board_delay_ms(120);
+    cmd(0x29);                                   /* display on           */
+    s_mudo = 0U;
+}
+
+uint8_t ili9488_dormida(void) { return s_mudo; }
+
 void ili9488_set_format(ili9488_fmt_t fmt)
 {
     uint8_t colmod = (fmt == ILI9488_FMT_16BIT) ? 0x55U : 0x66U;
@@ -204,6 +240,7 @@ static void raw_window(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1)
 
 void ili9488_window(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1)
 {
+    if (s_mudo) { return; }
     bus_idle();
     raw_window(x0, y0, x1, y1);
 }
@@ -227,7 +264,7 @@ void ili9488_window(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1)
 void ili9488_blit(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                   const uint8_t *px)
 {
-    if (w == 0U || h == 0U) { return; }
+    if (w == 0U || h == 0U || s_mudo) { return; }
 
     bus_idle();
 
@@ -422,7 +459,7 @@ uint8_t *ili9488_q_slot(uint32_t *cap)
 
 void ili9488_q_push(uint16_t x, uint16_t y, uint16_t w, uint16_t h)
 {
-    if (w == 0U || h == 0U) { return; }
+    if (w == 0U || h == 0U || s_mudo) { return; }   /* asleep: dropped, the slot stays free */
 
     uint32_t len = (uint32_t)w * (uint32_t)h
                  * ((s_fmt == ILI9488_FMT_16BIT) ? 2U : 3U);
@@ -536,7 +573,7 @@ int ili9488_dma_on(void)
 void ili9488_fill_rect(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                        uint8_t r, uint8_t g, uint8_t b)
 {
-    if (w == 0U || h == 0U) { return; }
+    if (w == 0U || h == 0U || s_mudo) { return; }
 
     bus_idle();
 

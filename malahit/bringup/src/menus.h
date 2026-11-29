@@ -180,6 +180,24 @@ void        radio_cw_auto_pon(uint8_t on);
 uint8_t     radio_rf_agc(void);
 void        radio_rf_agc_pon(uint8_t on);
 void        menu_att_abre(void);
+/* The Malahit's own (step 85, main.c): the add-on board's antenna relay
+ * (1 = Hi-Z) and attenuator (dB), the tuner's front-end cuts, the
+ * battery's cut-off at 3.3 V, the auto-off (an index: 0 off, then
+ * radio_apagado_min() minutes) and what restarts its clock. */
+uint8_t     radio_antena_hiz(void);
+void        radio_antena_pon(uint8_t hiz);
+uint8_t     radio_att_placa(void);
+void        radio_att_placa_pon(int db);
+uint8_t     radio_lna_gr(void);
+uint8_t     radio_mix_gr(void);
+void        radio_frontal_pon(uint8_t lna_up, uint8_t mix);
+uint8_t     radio_bat_corte(void);
+void        radio_bat_corte_pon(uint8_t on);
+uint8_t     radio_apagado(void);
+uint8_t     radio_apagado_n(void);
+uint16_t    radio_apagado_min(uint8_t i);
+void        radio_apagado_pon(uint8_t i);
+void        radio_actividad(void);
 void        radio_actualiza(uint32_t paso);     /* returns only if the PC has the disk */
 void        menu_actualiza_olvida(void);
 

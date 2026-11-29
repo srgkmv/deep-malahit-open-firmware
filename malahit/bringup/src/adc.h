@@ -202,6 +202,13 @@ uint32_t adc_raw_bat(void);
 #define ADC_BTN_ENC1        1U
 #define ADC_BTN_ENC2        2U
 
+/* The ladder's boundaries, in 16-bit counts with PA1's analog switch open
+ * (adc.c says how they were measured): idle 65535, the big knob 38924,
+ * the small one 20855, both 17091. Shared with src/boot.c (step 84). */
+#define BAND_NONE_ENC1      52230U       /* 65535 .. 38924 */
+#define BAND_ENC1_ENC2      29890U       /* 38924 .. 20855 */
+#define BAND_ENC2_BOTH      18973U       /* 20855 .. 17091 */
+
 uint8_t  adc_buttons(void);
 
 /*

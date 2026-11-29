@@ -452,12 +452,30 @@ static uint8_t s_bb_gr   = 0;
 static int     s_lna_gr  = 0;
 static int     s_mix_gr  = 0;
 static uint8_t s_mixbu   = 0;
+static uint8_t s_fr_lna  = 0;       /* the person's front-end cuts (step 85): */
+static uint8_t s_fr_mix  = 0;       /*   on top of whatever a caller asks */
 static int     s_port2   = 1;
 
 static void write_gain(void)
 {
-    msi001_write(MSI_REG_GAIN, reg1_build(s_bb_gr, s_lna_gr, s_mix_gr,
-                                          s_mixbu, s_dccal, s_speedup));
+    msi001_write(MSI_REG_GAIN, reg1_build(s_bb_gr, s_lna_gr || s_fr_lna, s_mix_gr || s_fr_mix,
+                                          s_fr_lna ? 3U : s_mixbu, s_dccal, s_speedup));
+}
+
+/*
+ * THE FRONT END'S TWO CUTS, the factory firmware's HARD menu (its manual,
+ * 7.7): "LNA/MIX UP GR" - the LNA's gain reduction (bit 13, every band
+ * but AM) together with the AM path's up-converter, MIXBU at its most
+ * (bits 10-11: on port 2, which this board uses, 0 or 24 dB - table 28) -
+ * and "MIX GR", the I/Q mixer's (bit 12). For long antennas and
+ * overload. Kept here and ORed into every gain write, so the AGC and the
+ * ATT knob, which only ever pass baseband reduction, cannot undo them.
+ */
+void msi001_set_frontal(uint8_t lna_up, uint8_t mix)
+{
+    s_fr_lna = lna_up ? 1U : 0U;
+    s_fr_mix = mix ? 1U : 0U;
+    write_gain();
 }
 
 static void write_synth(const msi_plan_t *p)

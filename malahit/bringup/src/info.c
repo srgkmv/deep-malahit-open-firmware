@@ -57,7 +57,7 @@
  *                         reset, boot, saves
  */
 
-#define INFO_PASO       83U         /* the port's step: what is in flash */
+#define INFO_PASO       86U         /* the port's step: what is in flash */
 #define INFO_TOQUES     5U          /* upstream's: taps on the version */
 
 enum {

@@ -60,6 +60,7 @@
 #include "estereo.h"      /* src/ - FM stereo, this port's own */
 #include "cw.h"           /* ../../User - upstream: the Morse decoder */
 #include "cat.h"          /* ../../User - upstream: the Kenwood CAT (step 83) */
+#include "usb_cdc.h"      /* ../../User - the PC's sound card in use (step 85) */
 #include "rtty.h"         /* ../../User - upstream: the RTTY decoder */
 #include "rtty_auto.h"    /* ../../User */
 #include "psk31.h"        /* ../../User - upstream: the PSK31 decoder */
@@ -6028,6 +6029,9 @@ static int settings_same(const settings_t *a, const settings_t *b)
         && a->aj_analiz == b->aj_analiz && a->aj_nco == b->aj_nco
         && a->cw_tono == b->cw_tono && a->cw_ppm == b->cw_ppm
         && a->cw_auto == b->cw_auto && a->rf_agc == b->rf_agc
+        && a->ml_antena == b->ml_antena && a->ml_att == b->ml_att
+        && a->ml_frontal == b->ml_frontal && a->ml_bat == b->ml_bat
+        && a->ml_apagado == b->ml_apagado
         && memcmp(a->qth, b->qth, sizeof a->qth) == 0;
 }
 
@@ -6066,6 +6070,11 @@ static void settings_now(settings_t *out)
     out->cw_ppm      = (uint8_t)(radio_cw_ppm() + 1U);
     out->cw_auto     = (uint8_t)(cw_get_autotune() ? 2U : 1U);
     out->rf_agc      = (uint8_t)(radio_rf_agc() ? 2U : 1U);         /* step 82 */
+    out->ml_antena   = (uint8_t)(radio_antena_hiz() ? 2U : 1U);     /* step 85 */
+    out->ml_att      = (uint8_t)(radio_att_placa() + 1U);
+    out->ml_frontal  = (uint8_t)(0x80U | radio_lna_gr() | (radio_mix_gr() << 1));
+    out->ml_bat      = (uint8_t)(radio_bat_corte() ? 2U : 1U);
+    out->ml_apagado  = (uint8_t)(radio_apagado() + 1U);
     {
         /* the locator in force (src/qth.c), zeros past its end or none */
         const char *g = ft8_decoder_get_own_grid();
@@ -7502,17 +7511,51 @@ void radio_actualiza(uint32_t paso)
  */
 static uint8_t s_altavoz = 1U;
 
-void radio_reposo(void)
+/*
+ * THE SCREEN OFF, TWO WAYS - step 86 (the owner, 29/11/2026: the factory
+ * firmware's short press of the power button, "convenient when tuning a
+ * station the receiver's own noise is in the way of: switch the screen and
+ * the touch off and some interference goes at once").
+ *
+ *   DORMIDA_REPOSO  upstream's Reposo, from the settings: the big knob's
+ *                   turns thrown away (a radio in a pocket), its short
+ *                   press wakes.
+ *   DORMIDA_QUIETA  the power button's short press: the knobs LIVE - the big
+ *                   one tunes, the small one is the volume - because the
+ *                   point is to tune by ear with the noise gone; the power
+ *                   button's short press, or the big knob's, wakes.
+ *
+ * Both now switch off more than the light: the panel's controller sleeps
+ * (ili9488_duerme(): display off, sleep in, and every drawing call dropped
+ * at the driver, so not one SPI3 byte while it sleeps - tuning draws the
+ * frequency, and that would be noise too), the touch controller
+ * hibernates (it scans its sensor by itself otherwise) and is not polled.
+ * Awake: the panel's picture as it was at once, the touch reset and set up
+ * again (300 ms), the light, and everything painted again.
+ */
+#define DORMIDA_REPOSO  1U
+#define DORMIDA_QUIETA  2U
+
+static void dormir(uint8_t modo)
 {
+    if (s_dormida) { return; }
     if (menu_open_id() != MENU_NONE) { menu_close(); }
-    rm68120_fill_screen(0U);            /* one write: the panel black */
     backlight_sleep();
-    s_dormida = 1U;
-    console_printf("  screen: asleep (press the big knob to wake)\n");
+    ili9488_duerme();
+    touch_duerme();
+    s_dormida = modo;
+    console_printf("  screen: off (%s)\n", modo == DORMIDA_QUIETA
+                   ? "quiet - the knobs live; the power button or the big knob brings it back"
+                   : "asleep - press the big knob to wake");
 }
+
+void radio_reposo(void) { dormir(DORMIDA_REPOSO); }
 
 static void despierta(void)
 {
+    if (!s_dormida) { return; }
+    ili9488_despierta();
+    (void)touch_despierta();
     backlight_wake();
     s_dormida = 0U;
     s_wf_forzar = 1U;
@@ -7593,7 +7636,7 @@ void radio_nco_pon(uint8_t on)
  *   AG     the volume, -60..0 dB as 0..255;
  *   FW     the filter's width as the BW chip has it.
  */
-static uint32_t cat_freq_lee(void) { return s_tuned_hz; }
+static uint32_t cat_freq_lee(void) { radio_actividad(); return s_tuned_hz; }   /* a program polling is somebody there */
 
 static void cat_freq_pon(uint32_t hz)
 {
@@ -9255,6 +9298,133 @@ void radio_rf_agc_pon(uint8_t on)
     console_printf("  RF AGC %s\n", s_rf_agc_on ? "on" : "off");
 }
 
+/*
+ * THE MALAHIT'S OWN - step 85, 29/11/2026, asked by the owner before the
+ * outdoor antenna: what the factory firmware's HARD menu offers and
+ * upstream (another radio) does not have. Its manual, sections 7.3-7.7
+ * and 7.32. On the settings screen's Malahit page (src/menus.c).
+ *
+ *   Antenna      the add-on board's latching relay: 50 ohm (long antennas)
+ *                or Hi-Z (a short whip) - the factory's "SW antenna". The
+ *                factory says it acts below 50 MHz: the relay is ahead of
+ *                the board's HF filters (BOARD.md section 7).
+ *   Board ATT    the add-on board's PE4312, 0..31 dB in 1 dB steps (the
+ *                factory's "ATT", 0..30) - real attenuation AHEAD of the
+ *                tuner, which the tuner's own ATT (baseband) is not: the
+ *                one that helps an overloaded mixer.
+ *   LNA/MIX UP GR, MIX GR   the MSi001's front-end cuts (msi001.c).
+ *   Battery      cut off below 3.3 V (the factory's "Vbat control:
+ *                Standard"; its "Low" is no cut-off). On a DSP1 nothing in
+ *                hardware stops a Li-ion running flat; the DSP2 cuts at
+ *                3.1 V by itself (the manual).
+ *   Auto off     standby after N minutes with nothing touched (the
+ *                factory's "Activity timer").
+ *
+ * Until now the boot put the relay on 50 ohm and the attenuator at 0 every
+ * time (addon_known_state() - the latches survive a reload, and an unknown
+ * state cost an afternoon at step 9); now it puts them where the FRAM
+ * says, 50 ohm and 0 dB when it says nothing. Kept in v5 bytes 70-75.
+ */
+static uint8_t  s_ant_hiz;              /* 0 = 50 ohm */
+static uint8_t  s_att_placa_db;         /* 0..31 */
+static uint8_t  s_fr_lna, s_fr_mix;
+static uint8_t  s_bat_corte = 1U;       /* the factory's default: Standard */
+static uint8_t  s_apagado_idx;          /* 0 off, else k_apagado_min[] */
+static uint32_t s_act_ms;               /* the last sign of somebody there */
+
+static const uint16_t k_apagado_min[] = { 0U, 15U, 30U, 60U, 120U };
+#define APAGADO_N   ((uint8_t)(sizeof k_apagado_min / sizeof k_apagado_min[0]))
+#define BAT_CORTE_MV        3300U       /* the factory's Standard */
+#define BAT_CORTE_SEG       30U         /* that long below it, every second */
+#define ATT_PLACA_MAX_DB    31U
+
+uint8_t radio_antena_hiz(void) { return s_ant_hiz; }
+
+void radio_antena_pon(uint8_t hiz)
+{
+    s_ant_hiz = hiz ? 1U : 0U;
+    if (s_ant_hiz) { addon_input_highz(); } else { addon_input_50r(); }
+    console_printf("  antenna input -> %s (the add-on board's relay)\n", s_ant_hiz ? "Hi-Z" : "50 ohm");
+}
+
+uint8_t radio_att_placa(void) { return s_att_placa_db; }
+
+void radio_att_placa_pon(int db)
+{
+    if (db < 0) { db = 0; }
+    if (db > (int)ATT_PLACA_MAX_DB) { db = (int)ATT_PLACA_MAX_DB; }
+    s_att_placa_db = (uint8_t)db;
+    addon_set_att_halfdb((uint8_t)(2U * s_att_placa_db));
+    console_printf("  board attenuator -> %u dB\n", (uint32_t)s_att_placa_db);
+}
+
+uint8_t radio_lna_gr(void) { return s_fr_lna; }
+uint8_t radio_mix_gr(void) { return s_fr_mix; }
+
+void radio_frontal_pon(uint8_t lna_up, uint8_t mix)
+{
+    s_fr_lna = lna_up ? 1U : 0U;
+    s_fr_mix = mix ? 1U : 0U;
+    msi001_set_frontal(s_fr_lna, s_fr_mix);
+    console_printf("  tuner front end: LNA/MIX UP GR %s, MIX GR %s\n",
+                   s_fr_lna ? "on" : "off", s_fr_mix ? "on" : "off");
+}
+
+uint8_t radio_bat_corte(void) { return s_bat_corte; }
+void    radio_bat_corte_pon(uint8_t on) { s_bat_corte = on ? 1U : 0U; }
+
+uint8_t  radio_apagado(void)        { return s_apagado_idx; }
+uint8_t  radio_apagado_n(void)      { return APAGADO_N; }
+uint16_t radio_apagado_min(uint8_t i) { return (i < APAGADO_N) ? k_apagado_min[i] : 0U; }
+
+void radio_apagado_pon(uint8_t i)
+{
+    s_apagado_idx = (uint8_t)(i % APAGADO_N);
+    s_act_ms = board_millis();          /* the count starts now */
+}
+
+/* Somebody is there: a knob, the glass, the PC (the CAT's bridge, the
+ * sound card, the disk). The auto-off's clock starts again. */
+void radio_actividad(void) { s_act_ms = board_millis(); }
+
+/* Off, the power button's way (boot.c): the settings saved first, a notice
+ * for three seconds, the backlight and the speaker, standby. */
+static void __attribute__((noreturn)) apaga(const char *por_que)
+{
+    console_printf("  switching off: %s\n", por_que);
+    radio_guarda_ajustes_ya();
+    radio_cartel(por_que, tr("la radio se apaga", "the radio switches off"));
+    board_delay_ms(3000U);
+    console_flush();
+    GPIOB->BSRR = (1UL << (8U + 16U));  /* backlight */
+    GPIOE->BSRR = (1UL << (1U + 16U));  /* speaker */
+    boot_standby();
+}
+
+/* Once a second from the main loop: the battery, and nobody there. */
+static void malahit_poll(void)
+{
+    static uint32_t s_ms, s_bajo;
+
+    if ((uint32_t)(board_millis() - s_ms) < 1000U) { return; }
+    s_ms = board_millis();
+    if (usb_cdc_audio_on() || usbdisco_activo()) { s_act_ms = s_ms; }
+
+    if (s_bat_corte && board_millis() > 30000U) {
+        uint32_t mv = adc_bat_mv();
+
+        s_bajo = (mv != 0U && mv < BAT_CORTE_MV) ? s_bajo + 1U : 0U;
+        if (s_bajo >= BAT_CORTE_SEG) {
+            console_printf("  battery %u mV for %u s\n", mv, s_bajo);
+            apaga(tr("BATERÍA BAJA", "BATTERY LOW"));
+        }
+    }
+    if (s_apagado_idx != 0U
+        && (uint32_t)(s_ms - s_act_ms) >= 60000U * k_apagado_min[s_apagado_idx]) {
+        apaga(tr("APAGADO AUTOMÁTICO", "AUTO OFF"));
+    }
+}
+
 /* Once a pass of the main loop: the flag, the AGC's step, the warning. */
 static void rf_agc_poll(void)
 {
@@ -9850,6 +10020,7 @@ static void ui_touch(void)
         uint8_t  nuevo = (uint8_t)!s_was_down;
 
         s_was_down = 1U;
+        radio_actividad();              /* the auto-off's clock (step 85) */
 
         /* The re-aligning notice (step 71) is modal while it shows:
          * upstream's "con el cartel puesto, lo de debajo no se toca". */
@@ -11217,6 +11388,20 @@ int main(void)
         if (s_boot_set.aj_ifbw == 2U)  { demod_am_set_wfm_ifbw(WFM_IFBW_NARROW); }
         if (s_boot_set.aj_rds == 1U)   { s_rds_ver = 0U; }
         if (s_boot_set.rf_agc == 2U)   { s_rf_agc_on = 1U; }   /* step 82: nothing held yet */
+        /* step 85, the Malahit's own: the board where the FRAM says (the
+         * boot put it on 50 ohm / 0 dB a moment ago - addon_known_state()) */
+        if (s_boot_set.ml_antena == 2U) { radio_antena_pon(1U); }
+        if (s_boot_set.ml_att >= 2U && s_boot_set.ml_att <= ATT_PLACA_MAX_DB + 1U) {
+            radio_att_placa_pon((int)s_boot_set.ml_att - 1);
+        }
+        if ((s_boot_set.ml_frontal & 0x80U) && (s_boot_set.ml_frontal & 3U)) {
+            radio_frontal_pon((uint8_t)(s_boot_set.ml_frontal & 1U),
+                              (uint8_t)((s_boot_set.ml_frontal >> 1) & 1U));
+        }
+        if (s_boot_set.ml_bat == 1U) { s_bat_corte = 0U; }
+        if (s_boot_set.ml_apagado >= 1U && s_boot_set.ml_apagado <= APAGADO_N) {
+            radio_apagado_pon((uint8_t)(s_boot_set.ml_apagado - 1U));
+        }
         if (s_boot_set.aj_nco == 2U) {  /* step 80: parked where the boot put the tuner */
             s_nco_on = 1U;
             vista_sync();
@@ -11390,7 +11575,15 @@ int main(void)
          */
         int32_t detents = encoder_take_delta();
 
-        if (s_dormida) { detents = 0; }    /* asleep: a turn is thrown away (step 78) */
+        /* somebody there (the auto-off, step 85): a turn, a button down */
+        if (detents != 0 || encoder_button_down() || encoder2_button_down()) { radio_actividad(); }
+        if (s_dormida == DORMIDA_REPOSO) { detents = 0; }  /* asleep: a turn is thrown away (78); quiet: it tunes (86) */
+
+        /* The power button's short press: the screen off to be quiet, or
+         * back (step 86, src/boot.c counts it). */
+        if (boot_power_corto()) {
+            if (s_dormida) { despierta(); } else { dormir(DORMIDA_QUIETA); }
+        }
 
         if (detents != 0 && menu_open_id() != MENU_NONE) {
             menu_knob(detents);             /* the menu's cursor, not the dial */
@@ -11448,6 +11641,7 @@ int main(void)
         menu_ajustes_poll();            /* Calibrar PPM's live cell (step 73) */
         rf_agc_poll();                  /* OVERLOAD and the RF AGC (step 82) */
         usbdisco_poll();                /* the CAT, the PC's eject (step 83) */
+        malahit_poll();                 /* the battery's cut-off, the auto-off (step 85) */
         if (!pantalla_muda()) {
             rds_marq_poll();            /* the header's RDS strip, in WFM */
             sam_ui_poll();              /* SAM's PPM, and the strip's edge (step 73) */
@@ -11503,6 +11697,8 @@ int main(void)
          * buy nothing and cost an interrupt.
          */
         int32_t g = encoder2_take_delta();
+
+        if (g != 0) { radio_actividad(); }
 
         if (g != 0 && !s_knob2_rf) {
             (void)radio_vol_set(s_vol_db + (int)g);     /* clamps, draws, logs */

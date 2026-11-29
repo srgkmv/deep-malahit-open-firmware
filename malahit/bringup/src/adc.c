@@ -857,9 +857,8 @@ uint8_t adc_bat_pct(void)
  * job and is left entirely to it. The narrowest gap here is small to
  * both, 3764 counts, so 1000 of dead band still leaves 880 either side.
  */
-#define BAND_NONE_ENC1      52230U       /* 65535 .. 38924 */
-#define BAND_ENC1_ENC2      29890U       /* 38924 .. 20855 */
-#define BAND_ENC2_BOTH      18973U       /* 20855 .. 17091 */
+/* BAND_NONE_ENC1, BAND_ENC1_ENC2, BAND_ENC2_BOTH: adc.h, since step 84 -
+ * src/boot.c reads the same ladder at power-on, with the same numbers. */
 #define BAND_DEAD            1000U       /* ~1.5 % of full scale */
 
 static uint8_t classify(uint32_t raw, uint8_t prev)

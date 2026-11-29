@@ -369,7 +369,9 @@ typedef enum {
     AJ_HORA, AJ_QTH, AJ_USB, AJ_BD, AJ_INFO, AJ_CAL_PPM, AJ_ACTUALIZA,
     AJ_ESCALA, AJ_AUTOESC, AJ_CONTORNO, AJ_CASCADA, AJ_ZOOM,
     AJ_REPOSO, AJ_ALTAVOZ, AJ_MANDO, AJ_IFBW, AJ_RDS, AJ_ANALIZ, AJ_NCO,
-    AJ_CW_TONO, AJ_CW_PPM, AJ_CW_AUTO, AJ_RFAGC
+    AJ_CW_TONO, AJ_CW_PPM, AJ_CW_AUTO, AJ_RFAGC,
+    AJ_MALAHIT, AJ_ANTENA, AJ_ATT_PLACA, AJ_LNA_GR, AJ_MIX_GR, AJ_BATERIA,
+    AJ_APAGADO, AJ_VOLVER
 } aj_id_t;
 
 /*
@@ -385,7 +387,19 @@ typedef enum {
  * Idioma goes where upstream has it: its own page, Equipo / Device.
  */
 enum { AJ_PAG_RADIO = 0, AJ_PAG_PANTALLA, AJ_PAG_ESPECTRO, AJ_PAG_DIGITAL,
-       AJ_PAG_EQUIPO, AJ_PAGS };
+       AJ_PAG_EQUIPO, AJ_PAGS,
+       /*
+        * THE MALAHIT PAGE (step 85) - the factory firmware's HARD menu, what
+        * this radio has and upstream's does not: the add-on board's antenna
+        * relay and attenuator, the tuner's front-end cuts, the preamp, the
+        * battery's cut-off, the auto-off. A page with no category button:
+        * upstream's five fill the column (a sixth would be under a finger's
+        * 47 px - ui_cfg.h), and the Radio and Device pages are full. So it
+        * opens from the Malahit cell on the Radio page, which it gave the
+        * preamp's place, shows the Radio category lit (where it lives), and
+        * goes back by its Back cell or any category.
+        */
+       AJ_PAG_MALAHIT = AJ_PAGS };
 
 static const texto_t k_aj_pags[AJ_PAGS] = {
     T("Radio", "Radio"), T("Pantalla", "Display"), T("Espectro", "Spectrum"),
@@ -399,7 +413,9 @@ static const struct { texto_t nombre; uint8_t pag; uint8_t id; } k_aj[] = {
     { T("Silenciador", "Squelch"),     AJ_PAG_RADIO,    AJ_SQL    },
     { T("Reducción", "Noise red."),    AJ_PAG_RADIO,    AJ_NR     },
     { T("Blanker", "Blanker"),         AJ_PAG_RADIO,    AJ_NB     },
-    { T("Preamplif.", "Preamp"),       AJ_PAG_RADIO,    AJ_PRE    },
+    /* step 85: the Malahit page's door, in the preamp's place (the
+     * preamp went in with the rest of the front end) */
+    { T("Malahit", "Malahit"),         AJ_PAG_RADIO,    AJ_MALAHIT },
     /* upstream's, in its place before Atenuador (step 82) - it moves what
      * ATT sets here, as upstream's moves its Ganancia */
     { T("AGC de RF", "RF AGC"),        AJ_PAG_RADIO,    AJ_RFAGC  },
@@ -455,6 +471,18 @@ static const struct { texto_t nombre; uint8_t pag; uint8_t id; } k_aj[] = {
     { T("Calibrar PPM", "PPM calib."), AJ_PAG_EQUIPO,   AJ_CAL_PPM },
     /* upstream's, last on its page (step 72, src/info.c) */
     { T("Información", "Information"), AJ_PAG_EQUIPO,   AJ_INFO   },
+    /* step 85, the Malahit page: the factory firmware's HARD menu names in
+     * brackets - SW antenna, ATT, PREAMP, LNA/MIX UP GR, MIX GR, Vbat
+     * control, Activity timer - in the order of the signal's path, then
+     * the power */
+    { T("Antena", "Antenna"),          AJ_PAG_MALAHIT,  AJ_ANTENA },
+    { T("Aten. placa", "Board ATT"),   AJ_PAG_MALAHIT,  AJ_ATT_PLACA },
+    { T("Preamplif.", "Preamp"),       AJ_PAG_MALAHIT,  AJ_PRE    },
+    { T("LNA/MIX UP GR", "LNA/MIX UP GR"), AJ_PAG_MALAHIT, AJ_LNA_GR },
+    { T("MIX GR", "MIX GR"),           AJ_PAG_MALAHIT,  AJ_MIX_GR },
+    { T("Batería", "Battery"),         AJ_PAG_MALAHIT,  AJ_BATERIA },
+    { T("Apagado auto", "Auto off"),   AJ_PAG_MALAHIT,  AJ_APAGADO },
+    { T("Volver", "Back"),             AJ_PAG_MALAHIT,  AJ_VOLVER },
 };
 #define N_AJ ((uint8_t)(sizeof k_aj / sizeof k_aj[0]))
 
@@ -479,7 +507,7 @@ static const texto_t k_nb_nom[4] = {
  * upstream's 0..95 % in 5s (SPECTRUM_SMOOTH_* in its main.c).
  */
 enum { DET_NINGUNO = 0, DET_SQL, DET_NR, DET_VOL, DET_ATT, DET_SUAV, DET_BRILLO, DET_ESCALA,
-       DET_CW_TONO };
+       DET_CW_TONO, DET_ATT_PLACA };
 
 /* Upstream's knob on Tono CW: 10 Hz a detent (its tune_encoder_poll()). */
 #define CW_TONO_STEP_HZ  10
@@ -596,6 +624,35 @@ static const char *aj_valor(uint8_t id)
     case AJ_NR:     return num_txt(s_aj_buf + 8, (int32_t)s_nr_strength, 0);
     case AJ_NB:     return k_nb_nom[nb_get_nivel() & 3U][idioma()];
     case AJ_PRE:    return radio_preamp() ? tr("Activo", "On") : tr("Apagado", "Off");
+    /* step 85, the Malahit page */
+    case AJ_MALAHIT: {
+        static char b[20];      /* the door says the two that change what is heard */
+
+        if (radio_att_placa() != 0U) {
+            (void)snprintf(b, sizeof b, "%s, -%u dB", radio_antena_hiz() ? "Hi-Z" : "50 ohm",
+                           (unsigned)radio_att_placa());
+        } else {
+            (void)snprintf(b, sizeof b, "%s", radio_antena_hiz() ? "Hi-Z" : "50 ohm");
+        }
+        return b;
+    }
+    case AJ_ANTENA:  return radio_antena_hiz() ? "Hi-Z" : "50 ohm";
+    case AJ_ATT_PLACA: {
+        static char b[10];
+        return num_txt(b, -(int32_t)radio_att_placa(), " dB");
+    }
+    case AJ_LNA_GR:  return radio_lna_gr() ? tr("Activo", "On") : tr("Apagado", "Off");
+    case AJ_MIX_GR:  return radio_mix_gr() ? tr("Activo", "On") : tr("Apagado", "Off");
+    case AJ_BATERIA: return radio_bat_corte() ? tr("corte 3,3 V", "cut 3.3 V")
+                                              : tr("sin corte", "no cut-off");
+    case AJ_APAGADO: {
+        static char b[12];
+        uint16_t m = radio_apagado_min(radio_apagado());
+
+        if (m == 0U) { return tr("Apagado", "Off"); }
+        return num_txt(b, (int32_t)m, " min");
+    }
+    case AJ_VOLVER:  return tr("Radio", "Radio");
     case AJ_RFAGC:  return radio_rf_agc() ? tr("Activo", "On") : tr("Apagado", "Off");   /* upstream's words */
     case AJ_ESTEREO: return estereo_puesto() ? tr("Auto", "Auto") : tr("Mono", "Mono");
     case AJ_ATT:    return radio_att_text();
@@ -694,7 +751,7 @@ static void ajustes_rellena(void)
     memset(&s_cfg, 0, sizeof s_cfg);
     for (i = 0U; i < AJ_PAGS; i++) { s_cfg.cat[i] = k_aj_pags[i][idioma()]; }
     s_cfg.cats    = AJ_PAGS;
-    s_cfg.cat_sel = s_aj_pag;
+    s_cfg.cat_sel = (s_aj_pag == AJ_PAG_MALAHIT) ? AJ_PAG_RADIO : s_aj_pag;   /* where it lives */
     s_cfg.denso   = 0U;                 /* 3 x 3: name small, value big */
     s_cfg.marcada = 0xFFU;
     s_cfg.cursor  = -1;
@@ -774,6 +831,13 @@ static void det_fmt(void)
         s_dst.valor  = num_txt(s_det_val, (int32_t)radio_suav_pct(), 0);
         s_dst.pie    = tr("% promediado entre fotogramas", "% averaged between frames");
         break;
+    case DET_ATT_PLACA:
+        /* step 85: the factory's "ATT", 1 dB a step */
+        s_dst.titulo = tr("Atenuador de la placa", "Board attenuator");
+        s_dst.valor  = num_txt(s_det_val, -(int32_t)radio_att_placa(), " dB");
+        s_dst.pie    = tr("delante del sintonizador (placa de extensión)",
+                          "ahead of the tuner (the add-on board)");
+        break;
     case DET_CW_TONO:
         /* upstream's: the title and the value; the line under it is this
          * port's - why the frequency on top moves with it */
@@ -817,6 +881,7 @@ static void det_add(int32_t d)
     case DET_SUAV: (void)radio_suav_set(radio_suav_pct() + 5 * (int)d); break;
     case DET_ESCALA: radio_escala_mueve(s_esc_alto, d); break;
     case DET_CW_TONO: radio_cw_tono_mueve(d * CW_TONO_STEP_HZ); break;
+    case DET_ATT_PLACA: radio_att_placa_pon((int)radio_att_placa() - (int)d); break;   /* "+" less, as DET_ATT */
     case DET_BRILLO: {
         int32_t v = (int32_t)backlight_get_percent() + d * BRILLO_STEP;
 
@@ -928,6 +993,19 @@ static void aj_toca(uint8_t id)
     case AJ_NR:    det_open(DET_NR); return;
     case AJ_NB:    nb_set_nivel((uint8_t)((nb_get_nivel() + 1U) & 3U)); break;
     case AJ_PRE:   radio_preamp_toggle(); break;
+    /* step 85, the Malahit page */
+    case AJ_MALAHIT:
+    case AJ_VOLVER:
+        s_aj_pag = (id == AJ_MALAHIT) ? (uint8_t)AJ_PAG_MALAHIT : (uint8_t)AJ_PAG_RADIO;
+        ajustes_rellena();
+        ui_cfg_draw(&s_cfg);
+        return;
+    case AJ_ANTENA:    radio_antena_pon((uint8_t)!radio_antena_hiz()); break;
+    case AJ_ATT_PLACA: det_open(DET_ATT_PLACA); return;
+    case AJ_LNA_GR:    radio_frontal_pon((uint8_t)!radio_lna_gr(), radio_mix_gr()); break;
+    case AJ_MIX_GR:    radio_frontal_pon(radio_lna_gr(), (uint8_t)!radio_mix_gr()); break;
+    case AJ_BATERIA:   radio_bat_corte_pon((uint8_t)!radio_bat_corte()); break;
+    case AJ_APAGADO:   radio_apagado_pon((uint8_t)(radio_apagado() + 1U)); break;   /* off, 15 ... 120, off */
     case AJ_RFAGC: radio_rf_agc_pon((uint8_t)!radio_rf_agc()); break;   /* upstream's: a plain toggle */
     case AJ_ESTEREO: estereo_pon((uint8_t)!estereo_puesto()); break;
     case AJ_ATT:   det_open(DET_ATT); return;
@@ -2380,7 +2458,8 @@ static void elige(int8_t h)
 
         aj_toca(id);
         if (id == AJ_TEMA || id == AJ_IDIOMA || id == AJ_HORA || id == AJ_QTH || id == AJ_REPOSO
-            || id == AJ_INFO || s_det != DET_NINGUNO) { return; }  /* drawn already */
+            || id == AJ_INFO || id == AJ_MALAHIT || id == AJ_VOLVER   /* another page (85) */
+            || s_det != DET_NINGUNO) { return; }  /* drawn already */
         s_cfg.cel[h].valor = aj_valor(id);
         s_cfg.cursor = cur;
         ui_cfg_draw_one(&s_cfg, h);

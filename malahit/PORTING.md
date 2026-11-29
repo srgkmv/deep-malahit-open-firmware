@@ -3211,6 +3211,128 @@ Each step should end with something visible on the radio.
    -r /dev/ttyACM0` on the radio read 7133000, LSB, the S-meter (-50 dB
    from S9), AF 0.247 (= 63/255), VFOA, PTT 0, and `F 14074000 M USB 0`
    moved the radio there and back. Not tried: WSJT-X.
+84. **The bootloader's recovery disk.** *29/11/2026, sector 0, item 6 of
+   the review, second part*. Upstream's update mode (its boot_main.c,
+   modo_actualizacion()): power on with a knob held and the radio is a USB
+   disk and nothing else - the way back when the application cannot get as
+   far as its own disk (step 83). **The gestures, the owner's**: EITHER
+   knob held at power-on = the disk; BOTH = ROM DFU, as before. **The
+   ladder read by the ADC now** (src/boot.c, `boot_botones()`): the
+   factory firmware's digital read of PA1 sees only "both" (0.86 V) - the
+   big knob alone, 1.96 V, reads 1 like no knob, and the small one, 1.05
+   V, was a likely false DFU. ADC1, channel 17, PA1's switch open,
+   adc.c's own boundaries (moved to adc.h), offset calibrated, sixteen
+   readings averaged; callable before .data (registers only - checked in
+   the disassembly: no RAM address), ADC12 reset before and after and its
+   clock and mux put back for adc_init(). The startup's DFU check takes
+   "both" from it, twice ~8 ms apart; the bootloader's main asks again,
+   twice 20 ms apart, for "one" - or the bench's mark "DSK1" in BKP4
+   (`CARGA_MARCA_DISCO`, which boot_power_check() keeps the radio on for).
+   It logs "cargador: knobs none/big/small/both". **The disk**
+   (`cargador/cargador_disco.c`): upstream's bootloader model - GigaDevice's
+   MSC class, boot/disco_msc.c, boot/usbd_conf.h (force-included: -Isrc
+   comes first and src/ has the application's composite one under the same
+   guard) - on the OTG_FS hardware now shared with the application
+   (`src/usb_h7.c`, out of usbdisco.c); the 48 MHz from PLL3 on HSE, which
+   it starts (the bootloader otherwise runs on HSI). **The screen**: the
+   panel driven by src/ili9488.c and spi3.c at per_ck / 8 (SPI123SEL_FUENTE
+   - fram.c and spi3.c hard-wired pll1_q, which does not run here),
+   upstream's font_ui_18b/14b and its 4-bit glyph format in a strip
+   renderer, the language from the FRAM's settings record (settings.c):
+   "USB DISK", what to do, and the PC's state ("Waiting for the PC...",
+   "With the PC: N reads, M writes"); widths measured with the real fonts
+   on the host (the longest line 428 px of 480). **The ways out**: the
+   PC's Eject - restart, and that start installs an UPDATE.BIN; a knob
+   pressed and let go (after the gesture's own is let go) - restart; the
+   power button held 3 s - standby. A restart carries "ENC1". 47 160 bytes
+   (sector 0 is 128 kB). **On the radio**: a normal power-on "knobs none",
+   the application after 106 ms (98 before: the ADC); with "DSK1" over SWD
+   the PC enumerated "DEEPSDR Radio Disk" (GigaDevice's MSC strings, as
+   upstream's bootloader's), mounted; UPDATE.BIN (the same image) copied,
+   Eject -> "UPDATE.BIN ... good", sectors 1-5 erased, "grabada y arranca,
+   621 720 bytes written", the application up and saying so. The
+   application's DFU check is the ADC's too (the same boot.c). **The
+   owner, by hand, 29/11/2026**: the big knob and the small knob each
+   open the disk screen, both knobs ROM DFU - "works as it should".
+85. **The Malahit page: what the factory firmware's HARD menu has.**
+   *29/11/2026, asked by the owner before the outdoor antenna*. The
+   factory manual (manual_malahiteam_en.pdf, its HARD menu, page 15, and
+   sections 7.3-7.7 and 7.32) against this port: missing were the add-on
+   board's controls besides its filters - the antenna relay and its
+   attenuator - the tuner's front-end cuts, the battery's cut-off and the
+   idle timer. **A page of its own** in the settings screen, with no
+   category button: upstream's five fill the column (a sixth would be
+   under a finger's 47 px - ui_cfg.h) and the Radio and Device pages are
+   full; it opens from a "Malahit" cell on the Radio page - in the
+   preamp's place, the preamp going in with the rest of the front end -
+   shows the Radio category lit, and goes back by its Back cell or any
+   category. The door cell says what changes what is heard ("50 ohm",
+   "Hi-Z, -12 dB"). Its cells, the factory's names in brackets:
+   **Antenna** (SW antenna) 50 ohm / Hi-Z, the board's latching relay;
+   **Board ATT** (ATT) 0..31 dB in 1 dB steps, the PE4312 AHEAD of the
+   tuner, a detail page ("-" more, "+" less, as ATT's); **Preamp**;
+   **LNA/MIX UP GR** - the MSi001's LNA gain reduction and, on the AM
+   path, its up-converter (MIXBU at its most: 0 or 24 dB on port 2);
+   **MIX GR** - the I/Q mixer's (msi001_set_frontal(): kept in msi001.c
+   and ORed into every gain write, so the AGC and the ATT knob, which pass
+   baseband reduction only, cannot undo them); **Battery** (Vbat control)
+   cut at 3.3 V, on by default as the factory's Standard - 30 s in a row
+   below it, a notice, the settings saved, standby (a DSP1 has nothing in
+   hardware that stops a Li-ion running flat; the DSP2 cuts at 3.1 V
+   itself); **Auto off** (Activity timer) off / 15 / 30 / 60 / 120 min -
+   the clock restarted by a knob, a button, the glass, the CAT being
+   polled, the PC's sound card in use, the disk in. Until now the boot
+   put the relay on 50 ohm and the attenuator at 0 every time
+   (addon_known_state()); now where the FRAM says (v5 bytes 70-74), 50
+   ohm and 0 dB when it says nothing. **On the radio**, a HackRF carrier
+   at 7 132 kHz, the spectrum's peak: 73 dB; Board ATT 10 -> 63, 20 -> 56
+   (the radio's own spurs, ~55, then the peak); LNA/MIX UP GR -> 52 (at
+   least 21, the floor again); MIX GR -> 63; Hi-Z -> 69 (the 3-4 dB of
+   step 9a); back -> 73. Antenna Hi-Z and 5 dB kept across a reset;
+   Auto off 15 min with the last activity set 16 min back over SWD ->
+   "switching off: AUTO OFF", the notice, standby, and the setting there
+   at the next start. The page shown on the glass (a first build drew the
+   door cell's value into the new page's seventh cell: the caller redraws
+   the tapped cell after an action, and a page change is an action that
+   draws everything - now in its "drawn already" list). Not taken from
+   the factory menu: F correct (Calibrar PPM is it), IQ swap (the I/Q
+   corrector is automatic), BEEP LVL, Ind type / Sm correct / PRE Gain -
+   an S-meter in dBm, which wants a known level at the input: the outdoor
+   antenna phase, with the HackRF and its pads.
+86. **The screen off by a short press of the power button.** *29/11/2026,
+   the owner's (the factory firmware does it): "convenient when tuning a
+   station the receiver's own noise is in the way of - switch the screen
+   and the touch off and some interference goes at once"*. The power
+   button's SHORT press - down 30 ms or more and up before the off
+   gesture's 3 s (src/boot.c, in the 1 kHz tick that already watched the
+   long one; the press that switched the radio on, still down at
+   boot_power_init(), is not counted) - switches the screen off, and
+   again on. **A quiet screen, not a dark one**: the backlight off, the
+   panel's controller asleep (`ili9488_duerme()`: display off 0x28, sleep
+   in 0x10 - its oscillator, gate drivers and charge pumps stop - and
+   every drawing call dropped at the driver: blit, fill, window and the
+   DMA queue, so not one SPI3 byte goes out, whoever draws), the touch
+   controller in hibernate (`touch_duerme()`: ID_G_PMODE 0xA5 = 3 - it
+   scans its sensor by itself otherwise) and not polled. **The knobs stay
+   live** - the big one tunes, the small one is the volume - which is the
+   point: tune by ear with the noise gone; the frequency the tuning would
+   draw goes nowhere. Back: the power button's short press or the big
+   knob's - the panel's sleep out (120 ms) with its picture kept, the
+   touch reset and set up again (its 300 ms), the light, a full repaint.
+   Upstream's Reposo (step 78) now goes the same way, with its own rule
+   kept: its knob turns thrown away. **On the radio**: the press simulated
+   over SWD (`s_key_cortos` = 1): "screen: off (quiet ...)", the panel's
+   transfers 16 206 -> 16 206 over 3 s (about 800 a second awake), two
+   knob detents -> 7 133 -> 7 135 kHz with still none, again -> "awake",
+   the screen painted with 7.135, the FT6236 answering again (chip 0x36,
+   vendor 0x11). The bench cannot show the noise it saves: through the
+   HackRF's pads, at ATT 46 and at ATT 0, the floor and the biggest spur
+   read the same quiet or awake (46/56 dB, 91/101 dB) - the screen's
+   noise comes in by the antenna, which the bench does not have. The
+   main loop runs ~2.4 times as many passes with nothing to draw. **The
+   owner, by hand, 29/11/2026**: the real button, the knobs and the touch
+   after waking all as they should; and on a telescopic whip "with the
+   screen and the touch off there is much less interference".
    Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.

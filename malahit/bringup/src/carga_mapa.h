@@ -54,6 +54,9 @@
  *   CARGA_MARCA_FALLO "FLT1" the bootloader, from its fault handler: a
  *                           bus fault reading a flash word a power cut
  *                           left half-programmed (a double ECC error)
+ *   CARGA_MARCA_DISCO "DSK1" anyone: start in the bootloader's USB disk,
+ *                           as one knob held at power-on does (step 84;
+ *                           the bench sets it over SWD)
  *
  * BKP5 is the bootloader's verdict for the application to show: the
  * high half CARGA_RES_MAGIA, the byte under it whether a file was found
@@ -64,6 +67,7 @@
 #define CARGA_MARCA_UPD     0x31445055UL          /* "UPD1" */
 #define CARGA_MARCA_FALLO   0x31544C46UL          /* "FLT1": the bootloader
                        faulted - start again without reading the application */
+#define CARGA_MARCA_DISCO   0x314B5344UL          /* "DSK1": the recovery disk (step 84) */
 #define CARGA_RES_MAGIA     0x4C440000UL          /* "LD" in the high half */
 #define CARGA_RES_COPIADO   0x0100U               /* a file was written */
 #define CARGA_RES_FICHERO   0x0200U               /* a file was there */

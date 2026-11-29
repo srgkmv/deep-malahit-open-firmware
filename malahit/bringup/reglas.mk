@@ -706,7 +706,8 @@ UPSTREAM_SOURCES += $(UPSTREAM_DIR)/usb_cdc_anillo.c
 # library now has (PROCEDENCIA.md). -I../../boot first: its usbd_conf.h
 # is the disk's (usb/'s is the application's serial port). usb_conf.h's
 # FIFO split is upstream's: 320 words, which the H7's 1024 hold.
-# src/usbdisco.c is the hardware - PLL3 at 48 MHz, PA11/PA12, the
+# src/usb_h7.c is the hardware since step 84 (shared with the bootloader)
+# and src/usbdisco.c was - PLL3 at 48 MHz, PA11/PA12, the
 # interrupt - and the mode; it needs the same headers.
 #
 USB_DIR     = ../../usb
@@ -1025,6 +1026,7 @@ $(BUILD_DIR)/gdusb_%.o: $(USBLIB_DIR)/device/class/msc/Source/%.c $(BUILD_RULES)
 $(BUILD_DIR)/gdusb_%.o: ../../boot/%.c $(BUILD_RULES) | $(BUILD_DIR)
 	$(CC) -c $(CFLAGS) $(USB_CFLAGS) $< -o $@
 $(BUILD_DIR)/usbdisco.o: CFLAGS += $(USB_CFLAGS)
+$(BUILD_DIR)/usb_h7.o: CFLAGS += $(USB_CFLAGS)
 $(BUILD_DIR)/up_usb_cdc.o: CFLAGS += $(USB_CFLAGS)
 $(BUILD_DIR)/up_usb_cdc_desc.o: CFLAGS += $(USB_CFLAGS)
 
@@ -1119,7 +1121,28 @@ CARGA_OBJS   = $(CARGA_DIR)/cargador_main.o $(CARGA_DIR)/boot.o $(CARGA_DIR)/fra
                $(CARGA_DIR)/spi_nor.o $(CARGA_DIR)/actualiza.o \
                $(CARGA_DIR)/up_spi_flash.o $(CARGA_DIR)/up_cargador.o \
                $(CARGA_DIR)/up_idioma.o $(CARGA_DIR)/startup_stm32h743.o
-CARGA_CFLAGS = $(MCUFLAGS) $(DEFS) $(INCLUDES) -Os -g3 \
+#
+# STEP 84: THE RECOVERY USB DISK - either knob held at power-on
+# (cargador/cargador_disco.c). Upstream's bootloader disk: GigaDevice's
+# MSC class and boot/disco_msc.c, with boot/'s usbd_conf.h (interface 0,
+# EP1) - FORCE-INCLUDED, because -Isrc comes first in INCLUDES and src/ has
+# the application's composite one under the same guard; the library's FIFO
+# split its default (320 words, 4 endpoints). src/usb_h7.c is the OTG_FS's
+# hardware, the application's too. The panel (ili9488.c, spi3.c), the
+# settings record for the language (settings.c), upstream's fonts and
+# disco.c. SPI123SEL_FUENTE=4: SPI2 and SPI3 on per_ck, the bootloader
+# runs on HSI with no PLL (clock.h).
+#
+CARGA_OBJS  += $(CARGA_DIR)/cargador_disco.o $(CARGA_DIR)/usb_h7.o \
+               $(CARGA_DIR)/ili9488.o $(CARGA_DIR)/spi3.o $(CARGA_DIR)/settings.o \
+               $(CARGA_DIR)/up_fonts_data.o $(CARGA_DIR)/up_disco.o \
+               $(addprefix $(CARGA_DIR)/gdusb_,$(notdir $(USB_SOURCES:.c=.o)))
+CARGA_USB    = -include usb_malahit.h -include ../../boot/usbd_conf.h -DUSE_USB_FS \
+               -I../../boot -I$(USB_DIR) \
+               -I$(USBLIB_DIR)/driver/Include -I$(USBLIB_DIR)/device/core/Include \
+               -I$(USBLIB_DIR)/ustd/common -I$(USBLIB_DIR)/device/class/msc/Include \
+               -I$(USBLIB_DIR)/ustd/class/msc -Wno-unused-parameter
+CARGA_CFLAGS = $(MCUFLAGS) $(DEFS) $(INCLUDES) -Os -g3 -DSPI123SEL_FUENTE=4U -Icargador \
                -Wall -Wextra -Wshadow -Wundef -ffunction-sections -fdata-sections \
                -fno-common -std=c11 -MMD -MP -include carga_mapa.h
 CARGA_RULES  = reglas.mk GNUmakefile
@@ -1138,6 +1161,18 @@ $(CARGA_DIR)/up_spi_flash.o: $(UPSTREAM_DIR)/spi_flash.c $(CARGA_RULES) | $(CARG
 	$(CC) -c $(CARGA_CFLAGS) '-DSPI_FLASH_TRANSPORTE="spi_nor_up.h"' -DGD32F4XX_H $< -o $@
 $(CARGA_DIR)/up_%.o: $(UPSTREAM_DIR)/%.c $(CARGA_RULES) | $(CARGA_DIR)
 	$(CC) -c $(CARGA_CFLAGS) $< -o $@
+$(CARGA_DIR)/cargador_disco.o: cargador/cargador_disco.c $(CARGA_RULES) | $(CARGA_DIR)
+	$(CC) -c $(CARGA_CFLAGS) $(CARGA_USB) $< -o $@
+$(CARGA_DIR)/usb_h7.o: src/usb_h7.c $(CARGA_RULES) | $(CARGA_DIR)
+	$(CC) -c $(CARGA_CFLAGS) $(CARGA_USB) $< -o $@
+$(CARGA_DIR)/gdusb_%.o: $(USBLIB_DIR)/driver/Source/%.c $(CARGA_RULES) | $(CARGA_DIR)
+	$(CC) -c $(CARGA_CFLAGS) $(CARGA_USB) $< -o $@
+$(CARGA_DIR)/gdusb_%.o: $(USBLIB_DIR)/device/core/Source/%.c $(CARGA_RULES) | $(CARGA_DIR)
+	$(CC) -c $(CARGA_CFLAGS) $(CARGA_USB) $< -o $@
+$(CARGA_DIR)/gdusb_%.o: $(USBLIB_DIR)/device/class/msc/Source/%.c $(CARGA_RULES) | $(CARGA_DIR)
+	$(CC) -c $(CARGA_CFLAGS) $(CARGA_USB) $< -o $@
+$(CARGA_DIR)/gdusb_%.o: ../../boot/%.c $(CARGA_RULES) | $(CARGA_DIR)
+	$(CC) -c $(CARGA_CFLAGS) $(CARGA_USB) $< -o $@
 $(CARGA_DIR)/%.o: %.S $(CARGA_RULES) | $(CARGA_DIR)
 	$(AS) -c $(ASFLAGS) $< -o $@
 

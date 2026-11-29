@@ -53,6 +53,13 @@ void ili9488_fill_rect(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
 
 void ili9488_fill_screen(uint8_t r, uint8_t g, uint8_t b);
 
+/* Step 86: the panel asleep (display off, sleep in) and every drawing call
+ * dropped until it wakes (sleep out, 120 ms, display on - the picture as
+ * it was). */
+void    ili9488_duerme(void);
+void    ili9488_despierta(void);
+uint8_t ili9488_dormida(void);
+
 /*
  * Blit a prepared pixel block in one transfer. `px` is already in the
  * panel's format - three bytes a pixel at 18 bits, data in the top six

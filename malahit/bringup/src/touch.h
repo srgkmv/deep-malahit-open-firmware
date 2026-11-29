@@ -63,6 +63,10 @@ typedef struct {
  * i2c3_init(). Returns 1 if an FT6x36 answered and identified itself. */
 int touch_init(void);
 
+/* Step 86: hibernate (ID_G_PMODE = 3), and back by the reset - touch_init(). */
+void touch_duerme(void);
+int  touch_despierta(void);
+
 /*
  * How many fingers are down, filling in up to TOUCH_MAX_POINTS.
  * Returns 0 when nothing is touching, which is the common case and

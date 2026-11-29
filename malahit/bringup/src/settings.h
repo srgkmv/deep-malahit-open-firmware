@@ -116,6 +116,12 @@ typedef struct {
     uint8_t  cw_ppm;        /* v5 byte 67: CW speed seed, index + 1 (12..36 wpm); 0 = not stored (20) */
     uint8_t  cw_auto;       /* v5 byte 68: CW auto lock 1 off / 2 on; 0 = not stored (on) */
     uint8_t  rf_agc;        /* v5 byte 69: RF AGC 1 off / 2 on; 0 = not stored (off) - step 82 */
+    /* step 85, the Malahit's own (0 = not stored: the default) */
+    uint8_t  ml_antena;     /* v5 byte 70: 1 = 50 ohm, 2 = Hi-Z (50 ohm) */
+    uint8_t  ml_att;        /* v5 byte 71: the board's attenuator, dB + 1 (0 dB) */
+    uint8_t  ml_frontal;    /* v5 byte 72: bit 0 LNA/MIX UP GR, bit 1 MIX GR, + 0x80 (both off) */
+    uint8_t  ml_bat;        /* v5 byte 73: 1 no cut-off, 2 cut at 3.3 V (cut) */
+    uint8_t  ml_apagado;    /* v5 byte 74: auto-off index + 1 (off) */
 } settings_t;
 
 #define SET_AJ_NB_MASK      0x03U   /* blanker level 0-3 */

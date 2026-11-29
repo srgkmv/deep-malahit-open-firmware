@@ -78,7 +78,10 @@ void spi3_init(spi3_div_t div)
      * think. Both were true at once, which is why it took a readback of
      * D2CCIP1R to see.
      */
-    RCC->D2CCIP1R &= ~RCC_D2CCIP1R_SPI123SEL_Msk;   /* 000 = pll1_q_ck */
+    /* 000 = pll1_q_ck - or per_ck in the bootloader (SPI123SEL_FUENTE,
+     * clock.h, step 84) */
+    RCC->D2CCIP1R = (RCC->D2CCIP1R & ~RCC_D2CCIP1R_SPI123SEL_Msk)
+                  | ((uint32_t)SPI123SEL_FUENTE << RCC_D2CCIP1R_SPI123SEL_Pos);
 
     gpio_af(GPIOC, 10U, 6U);   /* SCK  */
     gpio_af(GPIOC, 11U, 6U);   /* MISO - configured, not yet used */

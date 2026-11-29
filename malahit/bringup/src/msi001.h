@@ -228,6 +228,10 @@ const msi_plan_t *msi001_last_plan(void);
  */
 void msi001_set_gain(uint8_t bb_gr, int lna_gr, int mix_gr, uint8_t mixbu);
 
+/* The person's front-end cuts (step 85, the factory's "LNA/MIX UP GR" and
+ * "MIX GR"): ORed into every gain write from now on. */
+void msi001_set_frontal(uint8_t lna_up, uint8_t mix);
+
 /*
  * DC OFFSET CALIBRATION - register 1 bits 16:14, and the speed-up bit 17.
  *

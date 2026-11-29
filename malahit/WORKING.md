@@ -111,6 +111,21 @@ by itself. Its console lines start `cargador:`; the application says
 what it did in its `Loader    :` line and, when a file was involved, on
 the screen for 3 s.
 
+**THE RECOVERY DISK (step 84)**: EITHER knob held at power-on and the
+bootloader is a USB disk with its own screen - copy UPDATE.BIN, Eject on
+the PC, and the radio restarts and installs it; a knob press leaves, the
+power button held 3 s switches off. BOTH knobs = ROM DFU, as before. The
+knobs are read by the ADC (src/boot.c, `boot_botones()`); the console
+says "cargador: knobs none/big/small/both". On the bench without a hand,
+the mark "DSK1" in BKP4 instead of "ENC1" in the power-on recipe below:
+`-c "mww 0x58004060 0x314B5344"`. (grab.py cannot shoot it: it calls the
+application's functions.)
+
+**THE QUIET SCREEN (step 86)**: a short press of the power button
+switches the screen and the touch off (panel asleep, no SPI3, touch in
+hibernate) with the knobs live; again, or the big knob's press, brings
+it back. On the bench: `mwb <s_key_cortos> 1` (nm) is that press.
+
 **From the radio**: copy UPDATE.BIN (= `build_flash/bringup.bin`) onto
 the USB disk, switch the disk off, Settings > Device > Update shows its
 step; two taps install it. Or switch the radio off and on - upstream's

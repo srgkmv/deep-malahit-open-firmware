@@ -2,6 +2,7 @@
 
 #include "stm32h7xx.h"
 #include "fram.h"
+#include "clock.h"          /* SPI123SEL_FUENTE (step 84) */
 
 /*
  * SPI2, polled, full duplex, mode 0, 8-bit frames - the same peripheral
@@ -101,7 +102,10 @@ void fram_init(uint32_t mbr)
 
     /* The same mux spi3_init() writes, written here too: what this file
      * depends on, it says. 000 = pll1_q_ck, 240 MHz. */
-    RCC->D2CCIP1R &= ~RCC_D2CCIP1R_SPI123SEL_Msk;
+    /* pll1_q_ck (000) in the application; the bootloader, on HSI with no
+     * PLL running, builds this with SPI123SEL_FUENTE = 4, per_ck (step 84). */
+    RCC->D2CCIP1R = (RCC->D2CCIP1R & ~RCC_D2CCIP1R_SPI123SEL_Msk)
+                  | ((uint32_t)SPI123SEL_FUENTE << RCC_D2CCIP1R_SPI123SEL_Pos);
 
     /* CS: the level first, then the mode, so it never glitches low. R37
      * holds it high until here. */

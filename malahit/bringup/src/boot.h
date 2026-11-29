@@ -1,6 +1,8 @@
 #ifndef MALAHIT_BOOT_H
 #define MALAHIT_BOOT_H
 
+#include <stdint.h>
+
 /*
  * THE WAY BACK: ROM DFU BY THE ENCODER BUTTONS, AT POWER-ON.
  *
@@ -19,6 +21,14 @@
  * Returns if the buttons are not held.
  */
 void boot_dfu_check(void);
+
+/*
+ * The knobs held, by the ADC (step 84): ADC_BTN_ENC1 (big), ADC_BTN_ENC2
+ * (small), both, or 0. Usable before .data and .bss; the rail must be up
+ * (boot_dfu_check() raises it). Both = ROM DFU, one = the bootloader's
+ * USB disk.
+ */
+uint8_t boot_botones(void);
 
 /* The jump to the ROM bootloader, from wherever (step 72): the part made
  * as close to reset as it can be, then the system bootloader. */
@@ -55,6 +65,8 @@ void boot_dfu_salta(void) __attribute__((noreturn));
 void boot_power_check(void);
 void boot_power_init(void);
 void boot_power_tick(void);
+/* A short press of the power button since the last call (step 86): 1 once. */
+uint8_t boot_power_corto(void);
 int  boot_power_key(void);
 
 /* Standby, the factory firmware's recipe (boot.c says where each step
