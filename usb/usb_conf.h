@@ -102,6 +102,15 @@ OF SUCH DAMAGE.
     #ifndef TX3_FIFO_FS_SIZE
     #define TX3_FIFO_FS_SIZE                        0U
     #endif
+    /* Malahit port, 29/11/2026: a fifth queue and a bigger memory - the
+     * H7's OTG_FS has 952 words and EP4 (drv_usb_regs.h). Zero and 320 by
+     * default, so the GD32's builds are the same bytes. */
+    #ifndef TX4_FIFO_FS_SIZE
+    #define TX4_FIFO_FS_SIZE                        0U
+    #endif
+    #ifndef USBFS_FIFO_PALABRAS
+    #define USBFS_FIFO_PALABRAS                     320U
+    #endif
 
     /*
      * Y QUE SUMEN LO QUE HAY, NI UNA PALABRA MAS.
@@ -118,7 +127,8 @@ OF SUCH DAMAGE.
      * ve como "a veces falla".
      */
     _Static_assert(RX_FIFO_FS_SIZE + TX0_FIFO_FS_SIZE + TX1_FIFO_FS_SIZE
-                   + TX2_FIFO_FS_SIZE + TX3_FIFO_FS_SIZE == 320U,
+                   + TX2_FIFO_FS_SIZE + TX3_FIFO_FS_SIZE + TX4_FIFO_FS_SIZE
+                   == USBFS_FIFO_PALABRAS,
                    "las colas del USBFS tienen que sumar 320 palabras");
 
     #define USBFS_SOF_OUTPUT                        0U

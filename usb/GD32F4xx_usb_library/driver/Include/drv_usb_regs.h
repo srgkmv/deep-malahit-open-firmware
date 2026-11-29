@@ -51,8 +51,16 @@ OF SUCH DAMAGE.
 
 #define USBFS_MAX_PACKET_SIZE         64U           /*!< USBFS max packet size */
 #define USBFS_MAX_CHANNEL_COUNT       8U            /*!< USBFS host channel count */
+/* Malahit port, 29/11/2026: the STM32H743's OTG_FS (the same DWC2 core)
+ * has 9 IN endpoints and 952 words of FIFO (its GHWCFG2/3/4), and the
+ * port's composite device needs EP4 - so both under #ifndef, the GD32's by
+ * default. */
+#ifndef USBFS_MAX_EP_COUNT
 #define USBFS_MAX_EP_COUNT            4U            /*!< USBFS device endpoint count */
+#endif
+#ifndef USBFS_MAX_FIFO_WORDLEN
 #define USBFS_MAX_FIFO_WORDLEN        320U          /*!< USBFS max FIFO size in words */
+#endif
 
 #define USBHS_MAX_PACKET_SIZE         512U          /*!< USBHS max packet size */
 #define USBHS_MAX_CHANNEL_COUNT       12U           /*!< USBHS host channel count */

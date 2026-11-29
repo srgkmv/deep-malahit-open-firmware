@@ -54,7 +54,11 @@ const uint8_t usb_cdc_desc_config[USB_CDC_DESC_CONFIG_LEN] = {
     9U, 0x02U,
     (uint8_t)(USB_CDC_DESC_CONFIG_LEN & 0xFFU),
     (uint8_t)(USB_CDC_DESC_CONFIG_LEN >> 8),
+#ifdef USB_CDC_DISCO
+    0x05U,          /* y la quinta, el disco (Malahit port) */
+#else
     0x04U,          /* cuatro interfaces: dos del serie, dos del audio */
+#endif
     0x01U,          /* bConfigurationValue */
     0x00U,
     0xC0U,          /* alimentacion propia */
@@ -218,6 +222,17 @@ const uint8_t usb_cdc_desc_config[USB_CDC_DESC_CONFIG_LEN] = {
     /* general de endpoint de audio */
     7U, 0x25U, 0x01U,
     0x00U, 0x00U, 0x00U, 0x00U
+#ifdef USB_CDC_DISCO
+    ,
+    /* ---- interfaz 4: el disco, almacenamiento masivo (Malahit port) ---- */
+    9U, 0x04U,
+    USB_MSC_ITF, 0x00U,
+    0x02U,          /* dos endpoints */
+    0x08U, 0x06U, 0x50U,    /* Mass Storage / SCSI transparente / Bulk-Only */
+    0x00U,
+    7U, 0x05U, USB_MSC_EP_IN,  0x02U, (uint8_t)USB_MSC_EP_TAM, 0x00U, 0x00U,
+    7U, 0x05U, USB_MSC_EP_OUT, 0x02U, (uint8_t)USB_MSC_EP_TAM, 0x00U, 0x00U
+#endif
 };
 
 /*

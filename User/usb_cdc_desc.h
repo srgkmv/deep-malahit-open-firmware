@@ -74,7 +74,25 @@
 #define USB_AUD_EP_TAM     196U
 
 #define USB_CDC_DESC_DEV_LEN     18U
+/*
+ * Y UN DISCO DETRAS - Malahit port, 29/11/2026, USB_CDC_DISCO.
+ *
+ * The port's USB disk lives in the application, so its device carries the
+ * three functions at once: these four interfaces as they are, and a fifth,
+ * interface 4, mass storage (SCSI, bulk only) on EP4 - the H7's OTG_FS has
+ * nine endpoints where the GD32's has four (drv_usb_regs.h). One interface
+ * makes one function, so it needs no association. Off by default: the
+ * DEEPSDR's descriptor is the same bytes.
+ */
+#ifdef USB_CDC_DISCO
+#define USB_MSC_ITF        0x04U
+#define USB_MSC_EP_IN      0x84U   /* bulk, entrada */
+#define USB_MSC_EP_OUT     0x04U   /* bulk, salida  */
+#define USB_MSC_EP_TAM     64U
+#define USB_CDC_DESC_CONFIG_LEN 197U
+#else
 #define USB_CDC_DESC_CONFIG_LEN 174U
+#endif
 
 extern const uint8_t usb_cdc_desc_dev[USB_CDC_DESC_DEV_LEN];
 extern const uint8_t usb_cdc_desc_config[USB_CDC_DESC_CONFIG_LEN];

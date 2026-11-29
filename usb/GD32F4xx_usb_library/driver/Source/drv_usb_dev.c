@@ -51,6 +51,9 @@ static uint16_t USBFS_TX_FIFO_SIZE[USBFS_MAX_EP_COUNT] = {
     (uint16_t)TX1_FIFO_FS_SIZE,
     (uint16_t)TX2_FIFO_FS_SIZE,
     (uint16_t)TX3_FIFO_FS_SIZE
+#if USBFS_MAX_EP_COUNT > 4U     /* Malahit port: the H7's OTG_FS, EP4 (drv_usb_regs.h) */
+    , (uint16_t)TX4_FIFO_FS_SIZE
+#endif
 };
 
 #endif /* USBFS_CORE */
@@ -354,6 +357,18 @@ usb_status usb_transc_inxfer(usb_core_driver *udev, usb_transc *transc)
     if(0U == transc->xfer_len) {
         /* set transfer packet count to 1 */
         eplen |= 1U << 19;
+#ifdef USB_ISO_ZLP_MCNT
+        /* Malahit port, 29/11/2026: an isochronous IN packet needs its
+         * multi count (1) at zero length too - the branch below sets it
+         * only with data. Without it the STM32H743's DWC2 (3.30a) never
+         * sends the empty packet, never completes it, and the audio's
+         * chain of "a frame went, queue the next" stops at its first,
+         * empty frame (User/usb_cdc.c, audio_manda()). Off by default:
+         * the GD32's builds are the same bytes. */
+        if((uint8_t)USB_EPTYPE_ISOC == transc->ep_type) {
+            eplen |= DIEPLEN_MCNT & (1U << 29);
+        }
+#endif
     } else {
         /* set transfer packet count */
         if(0U == ep_num) {

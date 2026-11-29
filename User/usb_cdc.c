@@ -485,6 +485,25 @@ static usb_class_core k_cdc_class = {
     .data_out = cdc_out
 };
 
+/*
+ * Malahit port, 29/11/2026: three hooks, the GD32's by default. The port
+ * brings its own 48 MHz (an STM32H743's PLL3, src/usbdisco.c), its own
+ * class - this one and the USB disk's in one composite device
+ * (USB_CDC_DISCO, usb_cdc_desc.h), which calls this class for the serial
+ * port and the audio - and its own vector name.
+ */
+#ifndef USB_CDC_RELOJ
+#define USB_CDC_RELOJ()  usb_cdc_hw_reloj()
+#endif
+#ifndef USB_CDC_CLASE
+#define USB_CDC_CLASE    (&k_cdc_class)
+#else
+usb_class_core *const usb_cdc_clase_propia = &k_cdc_class;
+#endif
+#ifndef USB_CDC_IRQ
+#define USB_CDC_IRQ      USBFS_IRQHandler
+#endif
+
 /* ------------------------------------------------------------------ *
  * Lo publico
  * ------------------------------------------------------------------ */
@@ -582,7 +601,7 @@ uint8_t usb_cdc_arranca(void)
         return 1U;
     }
 
-    if (usb_cdc_hw_reloj() == 0U) { return 0U; }
+    if (USB_CDC_RELOJ() == 0U) { return 0U; }
 
     (void)anillo_pon(&s_hacia_pc, s_buf_hacia, sizeof s_buf_hacia);
     (void)anillo_pon(&s_desde_pc, s_buf_desde, sizeof s_buf_desde);
@@ -594,7 +613,7 @@ uint8_t usb_cdc_arranca(void)
     s_isrs = 0UL;
     s_perdidos = 0UL;
 
-    usbd_init(&g_usb_cdc, USB_CORE_ENUM_FS, &k_desc, &k_cdc_class);
+    usbd_init(&g_usb_cdc, USB_CORE_ENUM_FS, &k_desc, USB_CDC_CLASE);
     usb_intr_config();
 
     s_arrancado = 1U;
@@ -726,8 +745,8 @@ void usb_cdc_poll(void)
     }
 }
 
-void USBFS_IRQHandler(void);
-void USBFS_IRQHandler(void)
+void USB_CDC_IRQ(void);
+void USB_CDC_IRQ(void)
 {
     s_isrs++;
     usbd_isr(&g_usb_cdc);

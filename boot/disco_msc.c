@@ -40,7 +40,31 @@ static int8_t ini(uint8_t lun)
     disco_fops.mem_block_size[0] = DISCO_BLOQUE;
     return 0;
 }
+/*
+ * Malahit port, 29/11/2026: the disk's medium can be taken out. The port's
+ * USB device is always there - its serial port and audio stay up - and
+ * the disk inside it is a card in a reader: in while the PC has it, out
+ * while the radio writes to it. Out, "not ready, medium not present" -
+ * the library's answer to a TEST UNIT READY, a READ and a WRITE - and the
+ * PC shows a drive with no medium. The bootloader's disk is always in.
+ */
+/*
+ * Malahit port, 29/11/2026: and two calls around the flash itself. There
+ * the class runs in an interrupt of its own with the USB's masked, and
+ * the flash is where the time goes (a 4 kB write, ~70 ms): the USB's
+ * other functions - a serial port, a sound card - are let run meanwhile.
+ * Nothing here by default.
+ */
+#ifndef DISCO_MSC_SUELTA
+#define DISCO_MSC_SUELTA()
+#define DISCO_MSC_RETOMA()
+#endif
+
+#ifndef DISCO_MSC_DENTRO
 static int8_t listo(uint8_t lun)  { (void)lun; return 0; }
+#else
+static int8_t listo(uint8_t lun)  { (void)lun; return DISCO_MSC_DENTRO() ? 0 : -1; }
+#endif
 static int8_t protegido(uint8_t lun) { (void)lun; return 0; }
 static int8_t max_lun(void)       { return 0; }   /* una sola unidad */
 
@@ -78,11 +102,13 @@ static int8_t lee(uint8_t lun, uint8_t *buf, uint32_t dir_en_bytes, uint16_t n)
 
     (void)lun;
     g_msc_lee++; g_msc_bloque = bloque;
+    DISCO_MSC_SUELTA();
     while (n-- > 0U) {
-        if (!disco_lee(bloque, buf)) { g_msc_fallo++; return -1; }
+        if (!disco_lee(bloque, buf)) { g_msc_fallo++; DISCO_MSC_RETOMA(); return -1; }
         buf += DISCO_BLOQUE;
         bloque++;
     }
+    DISCO_MSC_RETOMA();
     return 0;
 }
 
@@ -94,7 +120,9 @@ static int8_t escribe(uint8_t lun, uint8_t *buf, uint32_t dir_en_bytes, uint16_t
     (void)lun;
     g_msc_escribe++; g_msc_bloque = bloque;
     /* de una vez, no bloque a bloque: ver disco_escribe_n() en disco.c */
-    if (!disco_escribe_n(bloque, buf, n)) { g_msc_fallo++; return -1; }
+    DISCO_MSC_SUELTA();
+    if (!disco_escribe_n(bloque, buf, n)) { g_msc_fallo++; DISCO_MSC_RETOMA(); return -1; }
+    DISCO_MSC_RETOMA();
     return 0;
 }
 
