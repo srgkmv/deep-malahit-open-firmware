@@ -3078,6 +3078,35 @@ Each step should end with something visible on the radio.
    (7 804, "+74k"); zoom 2x held at the band's edge with the mark off
    centre, 8x centred; a tap on the carrier "on the signal, 7 879 287 Hz";
    off -> the classic view.
+81. **CW pitch, CW speed, Auto lock.** *29/11/2026, from flash, item 5 of
+   the review, fifth part*. Upstream's three rows of its Digital page
+   (its main.c: AJ_CW_TONO, AJ_CW_PPM, AJ_CW_AUTO), in its order before
+   RDS; its RTTY rows and fax speed stay the decoders' header buttons
+   here. **Tono CW**: a detail page (upstream's ENCODER_TARGET_CW_TONE),
+   10 Hz a detent or a "-"/"+" (upstream's injects one detent), clamped by
+   cw.c to 200..2000 Hz; upstream's cw_tono_mover() as `radio_cw_tono_mueve()`
+   in main.c - the detector, the audio band-pass with it, and in CW the
+   dial the other way (CW is USB here: upstream's cw_signo_vfo() -1), so
+   the station being copied stays at the new tone; the line under the
+   value is this port's ("the dial follows: the station stays", or outside
+   CW where the decoder starts looking). **Velocidad CW**: upstream's six
+   seeds (12 16 20 25 30 36), cycled by a tap - only where the estimator
+   starts; the cell shows "seed / measured" and is one of the settings
+   screen's live cells now (menu_ajustes_poll(), with Calibrar PPM's).
+   **Autoenganche**: cw_set_autotune(), "Automatic" / "Fixed on pitch".
+   FRAM v5 bytes 66 (pitch / 10), 67 (seed index + 1), 68 (1 off, 2 on);
+   applied at boot after demod_init(), the dial NOT moved (the record's
+   dial is already where that tone put it). **On the radio** with
+   `hackrf_gen.py cw` (20 wpm, SNR 20) looped: at 700 Hz "CQ CQ DE R1TEST
+   R1TEST K" locked at 700; ten "+" -> 800 Hz, the dial 7 877 725 -> 7 877
+   625, the decoder locked at 800 and reading on; the dial +150 Hz (tone
+   650): Automatic found 675 and read, Fixed on pitch stayed at 800 and
+   read garbage ("NQ NE REST T"), back on the tone it read again; a reset
+   kept 800 Hz / seed 25 / fixed; seed 30 -> "30 / 21" a few seconds later
+   on the open page; all put back by the UI (700, 20, Automatic). The
+   bench's HackRF carrier landed 375 Hz BELOW where the radio expected it
+   at 7.88 MHz (cold HackRF; step 77 read 149 Hz) - the decoder's search
+   covered it, the dial was moved for a centred test.
    Only at step 8 does the bulk of
 the upstream code arrive — which means a long stretch of visible progress
 before the hard part, rather than months of nothing.

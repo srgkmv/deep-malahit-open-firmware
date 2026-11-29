@@ -13,6 +13,7 @@
 #include "anotch.h"        /* ../../User - the automatic notch */
 #include "nb.h"            /* ../../User - the noise blanker */
 #include "nr_ss.h"         /* ../../User - the noise reduction */
+#include "cw.h"            /* ../../User - the Morse decoder: its auto lock, wpm (step 81) */
 #include "palette.h"       /* g_pal */
 #include "settings.h"      /* src/ - the FRAM record, not upstream's */
 #include "ui_det.h"        /* ../../User - upstream: one continuous setting */
@@ -367,7 +368,8 @@ typedef enum {
     AJ_IDIOMA, AJ_BRILLO, AJ_ESTEREO,
     AJ_HORA, AJ_QTH, AJ_USB, AJ_BD, AJ_INFO, AJ_CAL_PPM, AJ_ACTUALIZA,
     AJ_ESCALA, AJ_AUTOESC, AJ_CONTORNO, AJ_CASCADA, AJ_ZOOM,
-    AJ_REPOSO, AJ_ALTAVOZ, AJ_MANDO, AJ_IFBW, AJ_RDS, AJ_ANALIZ, AJ_NCO
+    AJ_REPOSO, AJ_ALTAVOZ, AJ_MANDO, AJ_IFBW, AJ_RDS, AJ_ANALIZ, AJ_NCO,
+    AJ_CW_TONO, AJ_CW_PPM, AJ_CW_AUTO
 } aj_id_t;
 
 /*
@@ -423,6 +425,11 @@ static const struct { texto_t nombre; uint8_t pag; uint8_t id; } k_aj[] = {
     { T("Cascada", "Waterfall"),       AJ_PAG_ESPECTRO, AJ_CASCADA },
     { T("Analizador", "Analyzer"),     AJ_PAG_ESPECTRO, AJ_ANALIZ },  /* step 79 */
     { T("NCO", "NCO"),                 AJ_PAG_ESPECTRO, AJ_NCO    },  /* step 80 */
+    /* upstream's three, in its order (step 81); its RTTY rows and fax
+     * speed are the decoders' header buttons here */
+    { T("Tono CW", "CW pitch"),        AJ_PAG_DIGITAL,  AJ_CW_TONO },
+    { T("Velocidad CW", "CW speed"),   AJ_PAG_DIGITAL,  AJ_CW_PPM },
+    { T("Autoenganche", "Auto lock"),  AJ_PAG_DIGITAL,  AJ_CW_AUTO },
     { T("RDS", "RDS"),                 AJ_PAG_DIGITAL,  AJ_RDS    },   /* upstream's, step 78: before the clock */
     { T("Hora por radio", "Radio clock"), AJ_PAG_DIGITAL, AJ_HORA },  /* upstream's, step 56 */
     /* upstream's order (step 78): Altavoz, Filtro FM, QTH, Mando, Idioma */
@@ -466,7 +473,11 @@ static const texto_t k_nb_nom[4] = {
  * moved onto the grid the FRAM stores it on (settings.h). Suavizado:
  * upstream's 0..95 % in 5s (SPECTRUM_SMOOTH_* in its main.c).
  */
-enum { DET_NINGUNO = 0, DET_SQL, DET_NR, DET_VOL, DET_ATT, DET_SUAV, DET_BRILLO, DET_ESCALA };
+enum { DET_NINGUNO = 0, DET_SQL, DET_NR, DET_VOL, DET_ATT, DET_SUAV, DET_BRILLO, DET_ESCALA,
+       DET_CW_TONO };
+
+/* Upstream's knob on Tono CW: 10 Hz a detent (its tune_encoder_poll()). */
+#define CW_TONO_STEP_HZ  10
 
 /* Escala's page moves one limit at a time, upstream's: the knob's press or
  * the LO / HI button changes which (s_scale_adjust_max in its main.c). */
@@ -646,6 +657,21 @@ static const char *aj_valor(uint8_t id)
     case AJ_RDS:     return radio_rds_ver() ? tr("Activo", "On") : tr("Apagado", "Off");
     case AJ_ANALIZ:  return radio_analiz_nombre();
     case AJ_NCO:     return radio_nco() ? tr("Activo", "On") : tr("Apagado", "Off");   /* upstream's words */
+    /* upstream's ajuste_valor(): "700 Hz"; the speed is TWO numbers, the
+     * seed and what the decoder measures now - the second says whether it
+     * is locked (if it dances, it is not) */
+    case AJ_CW_TONO: {
+        static char b[10];
+        return num_txt(b, (int32_t)radio_cw_tono(), " Hz");
+    }
+    case AJ_CW_PPM: {
+        static char b[12];
+        (void)snprintf(b, sizeof b, "%u / %u", (unsigned)radio_cw_ppm_semilla(),
+                       (unsigned)(cw_get_wpm() + 0.5f));
+        return b;
+    }
+    case AJ_CW_AUTO: return cw_get_autotune() ? tr("Automático", "Automatic")
+                                              : tr("Fijo en el tono", "Fixed on pitch");
     case AJ_USB:
         return !usbdisco_activo() ? tr("Apagado", "Off")
              : usbdisco_con_pc()  ? tr("Con el PC", "PC")
@@ -741,6 +767,17 @@ static void det_fmt(void)
         s_dst.valor  = num_txt(s_det_val, (int32_t)radio_suav_pct(), 0);
         s_dst.pie    = tr("% promediado entre fotogramas", "% averaged between frames");
         break;
+    case DET_CW_TONO:
+        /* upstream's: the title and the value; the line under it is this
+         * port's - why the frequency on top moves with it */
+        s_dst.titulo = tr("Tono de CW", "CW pitch");
+        s_dst.valor  = num_txt(s_det_val, (int32_t)radio_cw_tono(), " Hz");
+        s_dst.pie    = cw_get_enabled()
+                     ? tr("el dial lo sigue: la estación no se mueve",
+                          "the dial follows: the station stays")
+                     : tr("donde empieza a buscar el decodificador",
+                          "where the decoder starts looking");
+        break;
     default:
         break;
     }
@@ -772,6 +809,7 @@ static void det_add(int32_t d)
     case DET_ATT: (void)radio_att_set(radio_att_db() - (int)d); break;
     case DET_SUAV: (void)radio_suav_set(radio_suav_pct() + 5 * (int)d); break;
     case DET_ESCALA: radio_escala_mueve(s_esc_alto, d); break;
+    case DET_CW_TONO: radio_cw_tono_mueve(d * CW_TONO_STEP_HZ); break;
     case DET_BRILLO: {
         int32_t v = (int32_t)backlight_get_percent() + d * BRILLO_STEP;
 
@@ -922,6 +960,9 @@ static void aj_toca(uint8_t id)
     case AJ_RDS:      radio_rds_ver_pon((uint8_t)!radio_rds_ver()); break;
     case AJ_ANALIZ:   radio_analiz_pon((uint8_t)((radio_analiz() + 1U) % 6U)); break;   /* upstream's: off, 2400 ... 150, off */
     case AJ_NCO:      radio_nco_pon((uint8_t)!radio_nco()); break;
+    case AJ_CW_TONO:  det_open(DET_CW_TONO); return;
+    case AJ_CW_PPM:   radio_cw_ppm_siguiente(); break;     /* upstream's: a seed, cycled */
+    case AJ_CW_AUTO:  radio_cw_auto_pon((uint8_t)!cw_get_autotune()); break;
     case AJ_CONTORNO:
         radio_contorno_pon((uint8_t)((radio_contorno() + 1U) % (SPECTRUM_LINE_SMOOTH_MAX + 1U)));
         break;
@@ -1230,7 +1271,8 @@ uint8_t menu_mem_reguarda(void)
  * reading as it moves (upstream repaints its rows on every touch and
  * looks at the clock then; this screen is not repainted unasked), so its
  * cell is looked at four times a second and drawn again only when its
- * text changed.
+ * text changed. Velocidad CW's second number too (step 81): what the
+ * decoder measures now.
  */
 void menu_ajustes_poll(void)
 {
@@ -1243,9 +1285,11 @@ void menu_ajustes_poll(void)
     s_ms = board_millis();
     for (h = 0U; h < s_cfg.n; h++) {
         const char *v;
+        uint8_t     id = k_aj[s_aj_of_cel[h]].id;
 
-        if (k_aj[s_aj_of_cel[h]].id != AJ_CAL_PPM) { continue; }
-        v = aj_valor(AJ_CAL_PPM);
+        /* the two live ones never share a page (step 81: the measured wpm) */
+        if (id != AJ_CAL_PPM && id != AJ_CW_PPM) { continue; }
+        v = aj_valor(id);
         if (strcmp(v, s_visto) == 0) { return; }
         (void)snprintf(s_visto, sizeof s_visto, "%s", v);
         s_cfg.cel[h].valor = v;

@@ -6025,6 +6025,8 @@ static int settings_same(const settings_t *a, const settings_t *b)
         && a->aj_altavoz == b->aj_altavoz && a->aj_mando == b->aj_mando
         && a->aj_ifbw == b->aj_ifbw && a->aj_rds == b->aj_rds
         && a->aj_analiz == b->aj_analiz && a->aj_nco == b->aj_nco
+        && a->cw_tono == b->cw_tono && a->cw_ppm == b->cw_ppm
+        && a->cw_auto == b->cw_auto
         && memcmp(a->qth, b->qth, sizeof a->qth) == 0;
 }
 
@@ -6059,6 +6061,9 @@ static void settings_now(settings_t *out)
     out->aj_rds      = (uint8_t)(s_rds_ver_guardado() ? 2U : 1U);
     out->aj_analiz   = (uint8_t)(s_analiz + 1U);                   /* step 79 */
     out->aj_nco      = (uint8_t)(s_nco_on ? 2U : 1U);              /* step 80 */
+    out->cw_tono     = (uint8_t)((radio_cw_tono() + 5U) / 10U);    /* step 81 */
+    out->cw_ppm      = (uint8_t)(radio_cw_ppm() + 1U);
+    out->cw_auto     = (uint8_t)(cw_get_autotune() ? 2U : 1U);
     {
         /* the locator in force (src/qth.c), zeros past its end or none */
         const char *g = ft8_decoder_get_own_grid();
@@ -6748,6 +6753,65 @@ __attribute__((noinline, used)) void cw_report(void)
                    (uint32_t)nb_get_nivel(), (int32_t)demod_am_get_squelch_db(),
                    demod_am_get_squelch_open() ? "open" : "SHUT",
                    (uint32_t)demod_am_get_agc_profile());
+}
+
+/*
+ * CW'S THREE SETTINGS - step 81, 29/11/2026. Upstream's Tono CW,
+ * Velocidad CW and Autoenganche (its main.c: cw_tono_mover(),
+ * menu_tile_cw_wpm_callback() with k_cw_wpm[], the AJ_CW_AUTO action),
+ * on the Digital page (src/menus.c), kept in FRAM v5 bytes 66-68.
+ *
+ * The tone moves the decoder's detector, its audio band-pass with it, and
+ * - in CW - the dial the other way, so the station being copied stays at
+ * the new tone instead of leaving the filter (upstream's words: "SE
+ * CALLA"). CW is USB here (menus.h), upstream's cw_signo_vfo() -1: the
+ * dial goes down what the tone goes up; the spectrum tap's rule
+ * (spec_tap_tune()) is the same sign.
+ *
+ * The speed only seeds the estimator - the decoder measures and follows
+ * by itself from 5 to 45 wpm - so it cycles upstream's six seeds rather
+ * than taking a detail page.
+ */
+static int dial_tune(int64_t dial_hz);
+
+static const uint8_t k_cw_wpm[] = { 12U, 16U, 20U, 25U, 30U, 36U };   /* upstream's */
+#define CW_WPM_N ((uint8_t)(sizeof k_cw_wpm / sizeof k_cw_wpm[0]))
+static uint8_t s_cw_wpm_idx = 2U;   /* 20, CONFIG_CW_WPM_HINT - what demod_am_init() seeds */
+
+uint32_t radio_cw_tono(void) { return (uint32_t)(cw_get_pitch_hz() + 0.5f); }
+
+void radio_cw_tono_mueve(int32_t delta_hz)
+{
+    float antes = cw_get_pitch_hz(), ahora;
+
+    cw_set_pitch_hz(antes + (float)delta_hz);
+    ahora = cw_get_pitch_hz();          /* clamped to 200..2000 by cw.c */
+    demod_am_set_cw_filter_hz(ahora);
+    if (cw_get_enabled() && ahora != antes) {
+        int32_t paso = (int32_t)(ahora - antes + ((ahora > antes) ? 0.5f : -0.5f));
+
+        (void)dial_tune((int64_t)s_tuned_hz - (int64_t)paso);
+    }
+    console_printf("  CW tone -> %u Hz%s\n", radio_cw_tono(),
+                   cw_get_enabled() ? " (the dial follows)" : "");
+}
+
+uint8_t radio_cw_ppm(void)         { return s_cw_wpm_idx; }
+uint8_t radio_cw_ppm_semilla(void) { return k_cw_wpm[s_cw_wpm_idx]; }
+
+void radio_cw_ppm_pon(uint8_t i)
+{
+    s_cw_wpm_idx = (uint8_t)(i % CW_WPM_N);
+    cw_set_wpm_hint((float)k_cw_wpm[s_cw_wpm_idx]);
+    console_printf("  CW speed seed -> %u wpm\n", (uint32_t)k_cw_wpm[s_cw_wpm_idx]);
+}
+
+void radio_cw_ppm_siguiente(void) { radio_cw_ppm_pon((uint8_t)(s_cw_wpm_idx + 1U)); }
+
+void radio_cw_auto_pon(uint8_t on)
+{
+    cw_set_autotune(on);
+    console_printf("  CW auto lock -> %s\n", cw_get_autotune() ? "on" : "off (the set tone only)");
 }
 
 /* What rtty_auto.c and rtty.c's inversion detector decided, on the
@@ -10833,6 +10897,21 @@ int main(void)
      * stored), and the decoder itself if the session was in CW. */
     if (s_boot_have && s_boot_set.cw_bw >= 10U && s_boot_set.cw_bw <= 100U) {
         demod_am_set_cw_bw_hz(10.0f * (float)s_boot_set.cw_bw);
+    }
+    /* CW's tone, speed seed and auto lock (step 81, v5 bytes 66-68; 0 = not
+     * stored, upstream's defaults stay). The tone straight into cw.c and
+     * the band-pass, the dial NOT moved: the record's dial is already where
+     * that tone put it. Before the decoder comes on below. */
+    if (s_boot_have && s_boot_set.cw_tono >= 20U && s_boot_set.cw_tono <= 200U) {
+        cw_set_pitch_hz(10.0f * (float)s_boot_set.cw_tono);
+        demod_am_set_cw_filter_hz(cw_get_pitch_hz());
+    }
+    if (s_boot_have && s_boot_set.cw_ppm >= 1U && s_boot_set.cw_ppm <= CW_WPM_N) {
+        s_cw_wpm_idx = (uint8_t)(s_boot_set.cw_ppm - 1U);
+        cw_set_wpm_hint((float)k_cw_wpm[s_cw_wpm_idx]);
+    }
+    if (s_boot_have && s_boot_set.cw_auto != 0U) {
+        cw_set_autotune((uint8_t)(s_boot_set.cw_auto == 2U));
     }
     /* RTTY's shift, speed and automatic, and CW's learning: bytes 32-35,
      * before the decoders come on below (nothing runs them yet). The

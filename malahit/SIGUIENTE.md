@@ -4,7 +4,21 @@ Rewritten 19/11/2026, updated through 21/11/2026 - start at "START
 HERE". `WORKING.md` is still the file to read first; this one only
 says what the next session should do and what it must not trust.
 
-## START HERE — 29/11/2026, ~00:15: steps 79 (Analizador) and 80 (NCO) IN FLASH, committed and pushed
+## START HERE — 29/11/2026, ~11:15: step 81 (CW pitch, speed, auto lock) IN FLASH, committed and pushed
+
+Step 81 - `PORTING.md` 81: upstream's Tono CW (detail page, the dial
+follows the tone in CW), Velocidad CW (six seeds, "seed / measured" as a
+live cell) and Autoenganche, on the Digital page - in flash (614 304
+bytes, CRC-32 4111D6DE, header step 81, the working tree's), benched with
+`hackrf_gen.py cw`; the radio left as found: LSB 7133.0 kHz, CW settings
+at their defaults (700 Hz, 20 wpm, Automatic), the HackRF off.
+
+FRAM v5 bytes 66-68 used; 69-123 free.
+
+Item 5's part left: (6) the OVR chip, the ATT chip's tap, RF AGC. Then
+(the owner's list) 6 USB CAT; then the outdoor antenna.
+
+## 29/11/2026, ~00:15: steps 79 (Analizador) and 80 (NCO) IN FLASH, committed and pushed
 
 Step 78 pushed (27cc3c0). Steps 79 and 80 - `PORTING.md` 79, 80: the
 audio analyzer (upstream's analizador.c in place) and NCO tuning
@@ -222,8 +236,7 @@ back to tuning, menu closed, a full-panel digital mode switched off (the
 way out with a dead touch); here "nothing bound to it yet". ~~Mando
 (reversed knob)~~ (done, step 78).
 
-**Digital**: CW pitch, CW speed, CW auto-lock (here only the measured
-wpm is shown). RTTY shift/baud are header buttons here, inversion is
+**Digital**: ~~CW pitch, CW speed, CW auto-lock~~ (done, step 81). RTTY shift/baud are header buttons here, inversion is
 RTTY-L/U; WEFAX lpm is its header button: covered.
 
 **USB CAT**: a Kenwood TS-2000 over a USB serial port (User/cat.c,

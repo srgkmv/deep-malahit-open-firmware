@@ -164,6 +164,16 @@ void        radio_analiz_pon(uint8_t n);
 /* The NCO (step 80): the tuner parked, the dial moving by the mix. */
 uint8_t     radio_nco(void);
 void        radio_nco_pon(uint8_t on);
+/* CW's settings (step 81): the tone (the dial follows it in CW), the
+ * speed seed - an index into upstream's six, 12..36 wpm - and the auto
+ * lock is cw.h's own cw_get_autotune(). */
+uint32_t    radio_cw_tono(void);
+void        radio_cw_tono_mueve(int32_t delta_hz);
+uint8_t     radio_cw_ppm(void);
+uint8_t     radio_cw_ppm_semilla(void);
+void        radio_cw_ppm_pon(uint8_t i);
+void        radio_cw_ppm_siguiente(void);
+void        radio_cw_auto_pon(uint8_t on);
 void        radio_actualiza(uint32_t paso);     /* returns only if the PC has the disk */
 void        menu_actualiza_olvida(void);
 
